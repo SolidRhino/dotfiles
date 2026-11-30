@@ -7,6 +7,20 @@ description: All notable changes to this dotfiles repository.
 
 All notable changes to this dotfiles repository will be documented here.
 
+## 30-11-2026
+### 📝 Other Changes
+- Merge pull request #132 from SolidRhino/dependabot/npm_and_yarn/site/astro-7.4.13
+
+chore(deps): bump astro from 7.4.12 to 7.4.13 in /site
+- Merge pull request #133 from SolidRhino/dependabot/npm_and_yarn/site/i18next-26.7.2
+
+chore(deps): bump i18next from 26.0.10 to 26.7.2 in /site
+
+### 🔧 Miscellaneous
+- Update changelog
+- **deps:** Bump astro from 7.4.12 to 7.4.13 in /site
+- **deps:** Bump i18next from 26.0.10 to 26.7.2 in /site
+
 ## 23-11-2026
 ### 📝 Other Changes
 - Merge pull request #129 from SolidRhino/dependabot/npm_and_yarn/site/astro-7.4.12
