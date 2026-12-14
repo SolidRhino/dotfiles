@@ -7,6 +7,20 @@ description: All notable changes to this dotfiles repository.
 
 All notable changes to this dotfiles repository will be documented here.
 
+## 14-12-2026
+### 📝 Other Changes
+- Merge pull request #137 from SolidRhino/dependabot/npm_and_yarn/site/astro-7.5.1
+
+chore(deps): bump astro from 7.4.14 to 7.5.1 in /site
+- Merge pull request #138 from SolidRhino/dependabot/npm_and_yarn/site/astrojs/starlight-0.43.3
+
+chore(deps): bump @astrojs/starlight from 0.43.2 to 0.43.3 in /site
+
+### 🔧 Miscellaneous
+- Update changelog
+- **deps:** Bump astro from 7.4.14 to 7.5.1 in /site
+- **deps:** Bump @astrojs/starlight from 0.43.2 to 0.43.3 in /site
+
 ## 07-12-2026
 ### 📝 Other Changes
 - Merge pull request #134 from SolidRhino/dependabot/npm_and_yarn/site/astrojs/starlight-0.43.2
