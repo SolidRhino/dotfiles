@@ -50,11 +50,11 @@ nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui
 just tui
 ```
 
-Navigate with arrow keys or j/k; Enter selects, Esc returns, q quits. The System & updates menu delegates to the original just recipes, including their immutable preview and removal confirmations. The manager never activates the system or commits/pushes on startup. On Linux the existing recipes target standalone Home Manager, not a NixOS system; a NixOS machine still needs its own host/hardware configuration.
+Navigate with arrow keys or j/k; Enter selects, Esc returns, q quits. The three menus are **Configuration** (identity and app inventory), **Backup & Recovery** (keys and encrypted backups), and **System** (checks, builds, previews, activation and updates). Verify and Restore show a selectable list of existing backup labels; use Enter to choose and Esc to cancel. Restore still requires explicit confirmation, including the selected label. The System menu delegates to the original just recipes, including their immutable preview and removal confirmations. The manager never activates the system or commits/pushes on startup. On Linux the existing recipes target standalone Home Manager, not a NixOS system; a NixOS machine still needs its own host/hardware configuration.
 
 ### Encrypted personal backup and recovery
 
-The SOPS / age menu manages **non-secret personal configuration** only. The local personal JSON remains the source used by builds. The backup is encrypted as a whole binary blob, so JSON field names, machine identity, SSH aliases and app inventories are not visible in the ciphertext. The neutral backup label and public recipients are visible; use a label such as workstation or server, not a hostname, email or username.
+The Backup & Recovery menu manages **non-secret personal configuration** only. The local personal JSON remains the source used by builds. The backup is encrypted as a whole binary blob, so JSON field names, machine identity, SSH aliases and app inventories are not visible in the ciphertext. The neutral backup label and public recipients are visible; use a label such as workstation or server, not a hostname, email or username.
 
 1. Choose **Generate local key** (or **Import recovery key** from an owner-only file or paste one key into the hidden prompt). The key goes into SOPS' normal per-user age identity file, or the path set in SOPS_AGE_KEY_FILE. Existing keys are never overwritten by the manager.
 2. Keep the private key in a password manager of your choice and an independent offline recovery copy. Do not copy it to Git or the Nix store.
