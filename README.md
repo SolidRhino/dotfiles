@@ -37,12 +37,40 @@ The editor comes from the Nixvim flake using the same locked nixpkgs revision. R
 
 The public repository builds only the fictitious `identity.json` fixture. `just check` uses that fixture. `just build`, `just diff`, `just doctor` and `just switch` require a separate `personal.json`, mode 0600, outside the checkout (default: `${XDG_CONFIG_HOME:-$HOME/.config}/nix-dotfiles/personal.json`; override with `DOTFILES_PERSONAL_FILE`). The local source is materialized by combining the locked public source and that JSON in a private temporary directory, then adding it to the **local** Nix store. This preserves the exact preview even when local app choices change, without modifying Git or the public lockfile. The example cannot be activated by these commands. On macOS, the configured username and hostname must match the actual machine.
 
-This separation keeps personal configuration out of GitHub, not out of the local Nix store, which is readable by other local users. Do not put passwords, API tokens, private keys or other secrets in either JSON file. Keep those in 1Password or use a runtime secret manager such as sops-nix with age; never upload personal build outputs or sources to a public binary cache. Keep a private backup of the personal JSON. GitHub Actions validates shared modules and the example app list; verify your full local package inventory before switching.
+This separation keeps personal configuration out of GitHub, not out of the local Nix store, which is readable by other local users. Do not put passwords, API tokens, private keys or other secrets in either JSON file. Keep those in 1Password or use a runtime secret manager such as sops-nix with age; never upload personal build outputs or sources to a public binary cache. Keep a private backup of the personal JSON, or use the encrypted backup workflow below. GitHub Actions validates shared modules and the example app list; verify your full local package inventory before switching.
+
+## Dotfiles Manager (Go TUI)
+
+Start the interactive manager from the repository root:
+
+```sh
+# Works before the first activation; only Nix and Git are required.
+nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui
+# Or, once just is installed:
+just tui
+```
+
+Navigate with arrow keys or j/k; Enter selects, Esc returns, q quits. The System & updates menu delegates to the original just recipes, including their immutable preview and removal confirmations. The manager never activates the system or commits/pushes on startup. On Linux the existing recipes target standalone Home Manager, not a NixOS system; a NixOS machine still needs its own host/hardware configuration.
+
+### Encrypted personal backup and recovery
+
+The SOPS / age menu manages **non-secret personal configuration** only. The local personal JSON remains the source used by builds. The backup is encrypted as a whole binary blob, so JSON field names, machine identity, SSH aliases and app inventories are not visible in the ciphertext. The neutral backup label and public recipients are visible; use a label such as workstation or server, not a hostname, email or username.
+
+1. Choose **Generate local key** (or **Import recovery key** from an owner-only file or paste one key into the hidden prompt). The key goes into SOPS' normal per-user age identity file, or the path set in SOPS_AGE_KEY_FILE. Existing keys are never overwritten by the manager.
+2. Keep the private key in a password manager of your choice and an independent offline recovery copy. Do not copy it to Git or the Nix store.
+3. Choose **Encrypt personal configuration**, optionally add additional recovery/device public recipients, and select a neutral backup label. The manager validates the local file, encrypts it with SOPS, decrypts it again to verify an exact round trip, and only then writes personal/<label>.json.enc. It does not stage or push anything.
+4. Review the encrypted file and Git changes before committing the ciphertext. Use **Verify encrypted backup** to check whether the backup still matches the local file after editing.
+5. On a replacement machine, clone the repo, run the bootstrap command above, import the recovery key (you can retrieve it on a separate device), then choose **Restore encrypted backup**. If the machine identity changed, explicitly rebind the username and hostname. Review the app inventory and run a preview before switching.
+
+Restores validate the exact same schema as the rebuild script and require permission before replacing a local file. They never activate automatically. Editing uses a disposable, owner-only file and Neovim with swap, persistent undo, backup files and plugins disabled; it does not edit the tracked CI fixture. A restore on a future NixOS machine provides the local identity, not a bootable system definition.
+
+Use a separate key per machine if desired; including a recovery public recipient on each backup allows central recovery. Replacing recipients only changes the new ciphertext. Copies in public Git history cannot be made inaccessible to a previously authorized key; do not use this workflow for actual credentials. SOPS-nix can provision service secrets at activation on a future host. The decrypted identity still enters the local Nix store as before, so never put actual secrets inside it.
 
 ## Daily usage
 
 | Command | Purpose |
 | --- | --- |
+| `just tui` | Interactive dotfiles, personal backups and system management |
 | `just check` | Lint and evaluate every supported configuration (no activation) |
 | `just build` | Build this machine's configuration without activating |
 | `just diff` | Preview the exact locked source and list Homebrew, Setapp and VS Code changes |
@@ -53,7 +81,7 @@ This separation keeps personal configuration out of GitHub, not out of the local
 | `just update` | Refresh the lockfile locally; review and commit it |
 | `just clean` | Remove old generations, keeping five |
 
-Build and diff try a safe Git fast-forward first; a dirty or divergent checkout stays local. `just diff` records the immutable source it evaluated in the Git metadata directory. `just switch` does not fetch again when a preview exists, and refuses to proceed if the local tracked source changed; re-run `just diff` to review the new source. Without a preview it syncs once and previews the same snapshot used for activation. On macOS it displays a read-only Homebrew cleanup report, tap migration plan, and Setapp and VS Code changes again immediately before switching, or explains that Homebrew will be installed when the prefix is empty. `zap` remains enabled. The interactive macOS activation asks for confirmation before invoking nh; an intentionally unattended activation requires `DOTFILES_CONFIRM_ZAP=1 just switch` (see Setapp below for an additional removal confirmation). Preview closes stdin and captures the Brew output, so Brew cannot ask or perform cleanup. Nix does not update the lockfile during build or activation. Untracked files are not included in the flake; stage new shared config files first. Never stage or store personal data or credentials in the repository.
+Build and diff try a safe Git fast-forward first; a dirty or divergent checkout stays local. `just diff` records the immutable source it evaluated in the Git metadata directory. `just switch` does not fetch again when a preview exists, and refuses to proceed if the local tracked source changed; re-run `just diff` to review the new source. Without a preview it syncs once and previews the same snapshot used for activation. On macOS it displays a read-only Homebrew cleanup report, tap migration plan, and Setapp and VS Code changes again immediately before switching, or explains that Homebrew will be installed when the prefix is empty. `zap` remains enabled. The interactive macOS activation asks for confirmation before invoking nh; an intentionally unattended activation requires `DOTFILES_CONFIRM_ZAP=1 just switch` (see Setapp below for an additional removal confirmation). Preview closes stdin and captures the Brew output, so Brew cannot ask or perform cleanup. Nix does not update the lockfile during build or activation. Untracked files are not included in the flake; stage new shared config files first. Never stage plaintext personal data or credentials in the repository. Only the verified SOPS ciphertext belongs under personal/.
 
 The scheduled GitHub Actions workflow updates one related group at a time in the same `flake.lock`: foundation (nixpkgs, Home Manager, nix-darwin, Nixvim), Homebrew (implementation, taps, nix4vscode), OMP, and Claude Code. Each scheduled group runs daily, and manual dispatch can select a group or the full update. Each changed candidate still requires lint/evaluation, all three native builds and their exact-tree attestations before publication. A failure in one update group does not block independent groups from being tried against the last validated main. No-op candidates skip builds; failed, cancelled or unavailable runners leave main unchanged. CI checks pinned tap contents and uses isolated Fish, tmux, Git, OMP, Nixvim and VS Code tests, not machine activation. Group-specific `flake-lock` issues are resolved only by validation of their group; legacy all-input issues require a successful full update. GitHub Actions dependencies are pinned to immutable commit SHAs with readable release annotations and updated by weekly Dependabot PRs.
 

@@ -13,3 +13,9 @@ result-*
 # Personal data belongs outside the repository. Never stage these filenames.
 personal.json
 *.personal.json
+
+# TUI: never track plaintext personal data or age identities.
+keys.txt
+*.agekey
+.dotfiles-private-*
+/tui/tui
