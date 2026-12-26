@@ -1,0 +1,8 @@
+version: 2
+# Keep immutable action SHAs (annotated with their release versions) current.
+# Flake inputs are handled by update-flake-lock.yml, not Dependabot.
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

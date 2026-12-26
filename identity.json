@@ -1,0 +1,29 @@
+{
+  "profile": "example",
+  "username": "dotfiles-ci",
+  "hostname": "dotfiles-ci",
+  "git": {
+    "name": "Dotfiles CI",
+    "email": "ci@example.invalid",
+    "publicSigningKey": ""
+  },
+  "sshHosts": {
+    "example": "example"
+  },
+  "homebrew": {
+    "casks": [
+      "1password",
+      "1password-cli",
+      "ghostty",
+      "orbstack",
+      "refine",
+      "setapp",
+      "visual-studio-code",
+      "xykong/tap/flux-markdown"
+    ],
+    "setappApps": [
+      "Example app"
+    ],
+    "masApps": {}
+  }
+}

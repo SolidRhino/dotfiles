@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Test generated files and wrappers, never activate a Home Manager generation.
+set -euo pipefail
+generation=${1:?generation path required}
+bin="$generation/home-path/bin"
+files="$generation/home-files"
+state=$(mktemp -d)
+export HOME="$state/home" XDG_CONFIG_HOME="$state/config"
+export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache"
+export PATH="$bin:$PATH" TERM=xterm-256color
+trap '"$bin/tmux" -S "$state/tmux.sock" kill-server >/dev/null 2>&1 || true; rm -rf "$state"' EXIT
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+ln -s "$generation/home-path" "$HOME/.nix-profile"
+ln -s "$XDG_CONFIG_HOME" "$HOME/.config"
+mkdir -p "$XDG_CONFIG_HOME/fish"
+install -m 644 "$files/.config/fish/config.fish" "$XDG_CONFIG_HOME/fish/config.fish"
+env -i HOME="$HOME" USER="$(id -un)" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" TERM="$TERM" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g'
+echo "Fish startup and PATH OK"
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  # Other editors and agents still get the global commands former mise LSPs supplied.
+  for command in bash-language-server fish-lsp gopls pyright typescript-language-server vscode-css-language-server vscode-html-language-server vscode-json-language-server vscode-eslint-language-server yaml-language-server; do
+    test -x "$bin/$command"
+  done
+  echo "Global language servers OK"
+  # Retain Docker/DDEV client tooling, not the removed local engines.
+  for command in docker ddev; do
+    test -x "$bin/$command"
+  done
+  for command in colima podman container; do
+    test ! -x "$bin/$command"
+  done
+  echo "Docker client and DDEV retained; removed Nix engines absent"
+  manifest="$files/.config/vscode/nix4vscode-extensions.json"
+  test -f "$manifest"
+  python3 scripts/vscode-sync.py check "$(cat "$manifest")"
+  echo "Pinned VS Code archives, IDs, versions and dependencies OK"
+fi
+
+# Load the actual generated fragments. No real tmux state or server is touched.
+ln -s "$files/.config/tmux" "$XDG_CONFIG_HOME/tmux"
+"$bin/tmux" -S "$state/tmux.sock" -f "$XDG_CONFIG_HOME/tmux/tmux.conf" new-session -d -s smoke /bin/sh
+test "$("$bin/tmux" -S "$state/tmux.sock" show-options -gv prefix)" = C-a
+test "$("$bin/tmux" -S "$state/tmux.sock" show-options -gv mouse)" = on
+echo "tmux settings OK"
+
+gitconfig="$files/.config/git/config"
+test "$("$bin/git" config --file "$gitconfig" --get core.pager)" = delta
+test "$("$bin/git" config --file "$gitconfig" --get pull.rebase)" = true
+test "$("$bin/git" config --file "$gitconfig" --get gpg.format)" = ssh
+echo "Git settings OK"
+
+# The activation script references the generated YAML; copy only that data,
+# not the activation script itself, to a writable isolated OMP config.
+omp_config=$(grep -oE '/nix/store/[a-z0-9]+-omp-config\.yml' "$generation/activate" | sort -u)
+test -f "$omp_config"
+mkdir -p "$HOME/.omp/agent"
+install -m 600 "$omp_config" "$HOME/.omp/agent/config.yml"
+test "$("$bin/omp" config get symbolPreset | tr -d '"')" = nerd
+echo "OMP config parser OK"

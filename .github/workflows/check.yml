@@ -1,0 +1,179 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      candidate_artifact:
+        type: string
+        required: true
+      candidate_tree:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, system: x86_64-linux, timeout: 45 }
+          - { os: ubuntu-24.04-arm, system: aarch64-linux, timeout: 45 }
+          - { os: macos-15, system: aarch64-darwin, timeout: 90 }
+    steps:
+      # Linux hosted runners have only 14 GB guaranteed free. These SDKs are
+      # unused by the Nix builds; reclaim their space only on disposable VMs.
+      - name: Reclaim Linux runner disk space
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost; do
+            [[ -d "$path" && ! -L "$path" ]] || continue
+            sudo du -sh "$path"
+            sudo rm -rf -- "$path"
+          done
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Fetch candidate lockfile
+        if: inputs.candidate_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: .
+
+      - name: Verify the exact candidate tree
+        id: tree
+        shell: bash
+        env:
+          EXPECTED_TREE: ${{ inputs.candidate_tree }}
+        run: |
+          set -euo pipefail
+          git add flake.lock
+          tree=$(git write-tree)
+          if [[ -n "$EXPECTED_TREE" && "$tree" != "$EXPECTED_TREE" ]]; then
+            echo "::error::Not the lockfile tree selected by the update job"
+            exit 1
+          fi
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - name: Check the exact wrapped editor early
+        if: matrix.system == 'aarch64-linux'
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          set -euo pipefail
+          nix build --no-update-lock-file --print-build-logs \
+            --option connect-timeout 15 --option stalled-download-timeout 90 \
+            --option download-attempts 3 --max-silent-time 1800 \
+            --out-link "$RUNNER_TEMP/nixvim" ".#checks.$SYSTEM.nixvim"
+          bash scripts/smoke-nixvim.sh "$RUNNER_TEMP/nixvim/bin/nvim"
+
+      - name: Lint and evaluate every configuration
+        if: matrix.system == 'x86_64-linux'
+        run: nix run --no-update-lock-file --inputs-from . nixpkgs#just -- check
+
+      - name: Test exact preview and cleanup safety
+        if: matrix.system == 'x86_64-linux'
+        run: |
+          bash scripts/test-rebuild.sh
+          python3 -B scripts/test-update-flake-group.py
+
+      - name: Build native Home Manager generation
+        id: home
+        env:
+          SYSTEM: ${{ matrix.system }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /nix/store
+          # Show the actual builder output and bound stalled downloads/builders.
+          build=(nix build --no-update-lock-file --no-link --print-build-logs
+            --option connect-timeout 15 --option stalled-download-timeout 90
+            --option download-attempts 3 --max-silent-time 1800)
+          username=$(jq -er .username identity.json)
+          hostname=$(jq -er .hostname identity.json)
+          if [[ "$SYSTEM" == aarch64-darwin ]]; then
+            # This builds the system and Home Manager generation; it never runs
+            # activation, brew bundle, or any of the user's machine setup.
+            "${build[@]}" ".#darwinConfigurations.$hostname.config.system.build.toplevel"
+            attr=".#darwinConfigurations.$hostname.config.home-manager.users.$username.home.activationPackage"
+          else
+            attr=".#homeConfigurations.\"$username@$SYSTEM\".activationPackage"
+          fi
+          generation=$("${build[@]}" --print-out-paths "$attr")
+          test -x "$generation/home-path/bin/nvim"
+          echo "generation=$generation" >> "$GITHUB_OUTPUT"
+          echo "nvim=$generation/home-path/bin/nvim" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test pinned Homebrew taps and VS Code installation
+        if: matrix.system == 'aarch64-darwin'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          GENERATION: ${{ steps.home.outputs.generation }}
+        run: bash scripts/smoke-homebrew-taps.sh "$GENERATION"
+
+      - name: Smoke test the installed Nixvim
+        shell: bash
+        env:
+          NVIM: ${{ steps.home.outputs.nvim }}
+        run: bash scripts/smoke-nixvim.sh "$NVIM"
+
+      - name: Smoke test generated home configuration
+        shell: bash
+        env:
+          GENERATION: ${{ steps.home.outputs.generation }}
+        run: bash scripts/smoke-home.sh "$GENERATION"
+
+      - name: Report remaining build disk space
+        if: always()
+        shell: bash
+        run: df -h / /nix/store || df -h /
+
+      - name: Ensure the validated inputs did not change
+        shell: bash
+        env:
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          test "$(git write-tree)" = "$TREE"
+          mkdir -p "$RUNNER_TEMP/validation"
+          printf '%s\n' "$TREE" > "$RUNNER_TEMP/validation/tree"
+
+      # The updater refuses to publish unless every native build presents this
+      # attempt's attestation. A cancelled runner may otherwise be reported as
+      # a successful workflow with a skipped leg.
+      - name: Attest the validated tree
+        if: inputs.candidate_artifact != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-${{ github.run_attempt }}-${{ matrix.system }}
+          path: ${{ runner.temp }}/validation/tree
+          if-no-files-found: error
+          retention-days: 1

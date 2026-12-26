@@ -1,0 +1,286 @@
+name: update-flake-lock
+
+on:
+  # Stagger the four independent update groups to preserve one lockfile and
+  # the previous maximum of four scheduled native validation runs per day.
+  schedule:
+    - cron: "17 0 * * *" # foundation
+    - cron: "17 6 * * *" # Homebrew + VS Code
+    - cron: "17 12 * * *" # OMP
+    - cron: "17 18 * * *" # Claude Code
+  workflow_dispatch:
+    inputs:
+      group:
+        description: Input group (all also retries legacy combined failures)
+        required: true
+        type: choice
+        default: all
+        options:
+          - foundation
+          - brew
+          - omp
+          - claude
+          - all
+
+permissions:
+  contents: read
+
+# Match the scheduled cron, not the current hour (a run can start late).
+env:
+  UPDATE_GROUP: >-
+    ${{ github.event_name == 'workflow_dispatch' && inputs.group
+      || github.event.schedule == '17 0 * * *' && 'foundation'
+      || github.event.schedule == '17 6 * * *' && 'brew'
+      || github.event.schedule == '17 12 * * *' && 'omp'
+      || github.event.schedule == '17 18 * * *' && 'claude'
+      || 'invalid' }}
+
+# Every group writes the same lockfile, so never publish groups concurrently.
+concurrency:
+  group: update-flake-lock
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      body: ${{ steps.bump.outputs.body }}
+      base: ${{ steps.bump.outputs.base }}
+      tree: ${{ steps.bump.outputs.tree }}
+      artifact: ${{ steps.bump.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - name: Prepare candidate lockfile
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          revs() {
+            jq -r '.nodes | to_entries[]
+                   | select(.value.locked.rev)
+                   | "\(.key) \(.value.locked.rev[0:7])"' "$1" | sort
+          }
+
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git show HEAD:flake.lock > "$RUNNER_TEMP/before.lock"
+          revs "$RUNNER_TEMP/before.lock" > "$RUNNER_TEMP/before.revs"
+
+          python3 -B scripts/test-update-flake-group.py
+          selected=$(python3 -B scripts/update-flake-group.py inputs "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock")
+          mapfile -t inputs <<< "$selected"
+          echo "Updating $UPDATE_GROUP: ${inputs[*]}"
+          if [[ "$UPDATE_GROUP" == all ]]; then
+            nix flake update
+          else
+            nix flake update "${inputs[@]}"
+          fi
+          # Refuse to publish accidental changes to inputs outside the group.
+          python3 -B scripts/update-flake-group.py verify "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock" flake.lock
+
+          if git diff --quiet flake.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "flake.lock already matches the $UPDATE_GROUP group"
+            exit 0
+          fi
+
+          # Record the exact tree before testing. No write token is available
+          # while resolving dependencies or running their code.
+          git add flake.lock
+          git diff --exit-code
+          test "$(git diff --cached --name-only)" = flake.lock
+          changed=$(join "$RUNNER_TEMP/before.revs" <(revs flake.lock) | awk '$2 != $3 { print "- " $1 ": " $2 " → " $3 }')
+          [[ -n "$changed" ]] || changed="- Lock graph or input metadata changed"
+          {
+            echo "changed=true"
+            echo "tree=$(git write-tree)"
+            echo "artifact=candidate-lock-${GITHUB_RUN_ATTEMPT}"
+            echo "body<<BODY"
+            printf '%s\n' "$changed"
+            echo "BODY"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload candidate lockfile
+        if: steps.bump.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bump.outputs.artifact }}
+          path: flake.lock
+          if-no-files-found: error
+          retention-days: 1
+
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      ref: ${{ needs.prepare.outputs.base }}
+      candidate_artifact: ${{ needs.prepare.outputs.artifact }}
+      candidate_tree: ${{ needs.prepare.outputs.tree }}
+
+  publish:
+    needs: [prepare, validate]
+    if: success() && github.ref == 'refs/heads/main' && needs.prepare.outputs.changed == 'true' && needs.validate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+
+      - name: Download candidate lockfile
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.prepare.outputs.artifact }}
+          path: .
+
+      - name: Download successful native-build attestations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: validated-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/validation
+
+      - name: Publish only the validated tree
+        env:
+          BASE: ${{ needs.prepare.outputs.base }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+          BODY: ${{ needs.prepare.outputs.body }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Do not rely on the aggregate workflow conclusion: when a hosted
+          # runner is never acquired, a cancelled leg can be counted as green.
+          # Every passing native build must attest this exact tree.
+          for system in x86_64-linux aarch64-linux aarch64-darwin; do
+            attestation="$RUNNER_TEMP/validation/validated-${GITHUB_RUN_ATTEMPT}-$system/tree"
+            if [[ ! -f "$attestation" || "$(cat "$attestation")" != "$TREE" ]]; then
+              echo "::error::Missing successful validation on $system (check job status/runner availability)"
+              exit 1
+            fi
+          done
+
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git add flake.lock
+          test "$(git diff --cached --name-only)" = flake.lock
+          test "$(git write-tree)" = "$TREE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "⬆️ chore(flake): update $UPDATE_GROUP inputs" -m "$BODY"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+
+          # A concurrent main update means the exact tested commit can no longer
+          # be fast-forwarded. Never rebase or merge it onto an untested tree.
+          # The next scheduled run starts from the new main instead.
+          git push origin HEAD:main
+
+  report:
+    needs: [prepare, validate, publish]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      contents: read
+    steps:
+      - name: Reconcile the lockfile update issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BODY: ${{ needs.prepare.outputs.body }}
+          PREPARE: ${{ needs.prepare.result }}
+          VALIDATE: ${{ needs.validate.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          CHANGED: ${{ needs.prepare.outputs.changed }}
+          BASE: ${{ needs.prepare.outputs.base }}
+        run: |
+          set -euo pipefail
+          case "$UPDATE_GROUP" in
+            foundation|brew|omp|claude|all) ;;
+            *) echo "::error::Unknown update group: $UPDATE_GROUP"; exit 1 ;;
+          esac
+          label="flake-lock-$UPDATE_GROUP"
+
+          open_issues() {
+            # Scope each group to its own issue. Ungrouped legacy combined
+            # failures (including #10) are only resolved by a full all run.
+            # An all failure can reuse a legacy issue, not other groups' issues.
+            gh api "repos/$GITHUB_REPOSITORY/issues?labels=flake-lock&state=open&per_page=100" --paginate |
+              jq -r --arg group "$UPDATE_GROUP" --arg label "$label" --arg scope "$1" '
+                .[] | select(.pull_request == null) |
+                [.labels[].name] as $labels |
+                (.title == "flake.lock update did not publish" and
+                  ($labels | all(startswith("flake-lock-") | not))) as $legacy |
+                (any($labels[]; IN("flake-lock-foundation", "flake-lock-brew",
+                    "flake-lock-omp", "flake-lock-claude", "flake-lock-all"))) as $known |
+                select(
+                  ($group == "all" and $scope == "resolved" and ($legacy or $known)) or
+                  ($group == "all" and $legacy) or
+                  ($labels | index($label) != null)
+                ) | .number' | sort -n
+          }
+
+          if [[ "$PREPARE" == success && ( "$CHANGED" == false || "$PUBLISH" == success ) ]]; then
+            if [[ "$CHANGED" == false ]]; then
+              # A no-op only proves the group is current at the checked base.
+              # Do not close an issue if a queued run inspected stale main.
+              current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+              if [[ "$current" != "$BASE" ]]; then
+                echo "::notice::Main advanced after the no-op check; leaving update issues unchanged."
+                exit 0
+              fi
+            fi
+            open=$(open_issues resolved)
+            for number in $open; do
+              gh issue comment "$number" --body "Resolved ($UPDATE_GROUP): $RUN_URL either published the validated lockfile or had no changes."
+              gh issue close "$number" --reason completed
+            done
+            exit 0
+          fi
+
+          gh label create flake-lock --force --color D93F0B \
+            --description "A scheduled flake.lock update did not publish" >/dev/null
+          gh label create "$label" --force --color D93F0B \
+            --description "A $UPDATE_GROUP flake.lock update did not publish" >/dev/null
+          {
+            echo "The $UPDATE_GROUP bump in $RUN_URL did not publish; main remains on its previous validated inputs."
+            echo
+            echo "Job status: prepare=$PREPARE, validate=$VALIDATE, publish=$PUBLISH."
+            echo
+            echo "A failed, cancelled or unavailable native runner prevents publication; if the jobs passed but publication failed, main may have advanced during validation. Inspect the linked jobs to distinguish a code/build failure from capacity or a publication race."
+            echo
+            echo "Inputs that moved:"
+            printf '%s\n' "$BODY"
+            echo
+            echo "Retry the same group automatically at its next schedule or manually. Legacy combined failures require a successful manual all run. Nothing is activated on a user machine by CI."
+          } > "$RUNNER_TEMP/issue.md"
+
+          open=""
+          for _ in 1 2 3 4 5; do
+            open=$(open_issues failed)
+            [[ -n "$open" ]] && break
+            sleep 2
+          done
+          existing=$(printf '%s' "$open" | sed -n 1p)
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/issue.md"
+            for duplicate in $(printf '%s' "$open" | sed -n '2,$p'); do
+              gh issue close "$duplicate" --reason "not planned"
+            done
+          else
+            gh issue create --title "flake.lock $UPDATE_GROUP update did not publish" \
+              --label flake-lock --label "$label" --body-file "$RUNNER_TEMP/issue.md"
+          fi

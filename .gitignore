@@ -1,0 +1,15 @@
+# nix build links
+result
+result-*
+
+# direnv's store-backed cache. `.envrc` itself is tracked on purpose: it is the
+# one place that says "this repo is a dev shell", and untracked it would not
+# survive a fresh clone.
+.direnv/
+
+# Home Manager's backupFileExtension, created whenever a target is displaced.
+*.hm-backup
+
+# Personal data belongs outside the repository. Never stage these filenames.
+personal.json
+*.personal.json
