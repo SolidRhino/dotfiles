@@ -114,9 +114,10 @@ python3 - "$state/fixture/identity.json" <<'PY_CANONICAL'
 import json, sys
 from pathlib import Path
 p = Path(sys.argv[1])
-p.write_text(json.dumps(json.loads(p.read_text()), ensure_ascii=False, indent=2) + "\n")
+p.write_text(json.dumps(json.loads(p.read_text()), ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 PY_CANONICAL
-cp "$state/fixture/identity.json" "$state/personal.json"
+# Exercise an unversioned local file against a canonical schema 1 snapshot.
+jq 'del(.schemaVersion)' "$state/fixture/identity.json" > "$state/personal.json"
 chmod 600 "$state/personal.json"
 export DOTFILES_PERSONAL_FILE="$state/personal.json"
 python3 scripts/test-setapp.py
@@ -226,6 +227,9 @@ cp "$state/personal.json" "$state/fixture-invalid.json"
 chmod 600 "$state/fixture-invalid.json"
 jq '.profile = "example"' "$state/personal.json" > "$state/fixture-invalid.json"
 if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" bash "$script" diff; then echo 'Public fixture accepted' >&2; exit 1; fi
+# An unsupported schema must fail before invoking even a mocked preview.
+jq '.schemaVersion = 2' "$state/personal.json" > "$state/fixture-invalid.json"
+if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" bash "$script" diff; then echo 'Unsupported schema accepted' >&2; exit 1; fi
 # Dry-run captures planned removals without force or prompt.
 bash "$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
