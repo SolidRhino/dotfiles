@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # This check is a guardrail, not a substitute for checking changes before push.
 set -euo pipefail
-jq -e '.profile == "example" and .username == "dotfiles-ci" and .hostname == "dotfiles-ci" and .git == {name:"Dotfiles CI",email:"ci@example.invalid",publicSigningKey:""} and .sshHosts == {example:"example"}' identity.json >/dev/null || {
+jq -e '.schemaVersion == 1 and .profile == "example" and .username == "dotfiles-ci" and .hostname == "dotfiles-ci" and .git == {name:"Dotfiles CI",email:"ci@example.invalid",publicSigningKey:""} and .sshHosts == {example:"example"}' identity.json >/dev/null || {
   echo 'Public identity.json must remain a fictitious fixture.' >&2
   exit 1
 }

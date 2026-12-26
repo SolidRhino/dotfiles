@@ -235,6 +235,43 @@ func TestPersonalValidation(t *testing.T) {
 		t.Fatal("could not bind to new host", e)
 	}
 }
+func TestPersonalSchemaVersion(t *testing.T) {
+	root := testRepo(t)
+	data := fixture(t, root)
+	var obj map[string]any
+	if e := json.Unmarshal(data, &obj); e != nil {
+		t.Fatal(e)
+	}
+	delete(obj, "schemaVersion")
+	legacy, _ := json.Marshal(obj)
+	normalized, e := validatePersonal(root, legacy, false)
+	if e != nil {
+		t.Fatal("unversioned configuration not accepted", e)
+	}
+	if !bytes.Equal(normalized, data) {
+		t.Fatal("legacy normalization differs from version 1 fixture")
+	}
+	for name, version := range map[string]any{
+		"future": 2, "zero": 0, "negative": -1, "string": "1",
+		"boolean": true, "null": nil, "fraction": 1.5,
+	} {
+		t.Run(name, func(t *testing.T) {
+			obj["schemaVersion"] = version
+			raw, _ := json.Marshal(obj)
+			if _, e := validatePersonal(root, raw, false); e == nil {
+				t.Fatal("unsupported schema version accepted")
+			}
+			if _, e := validatePersonal(root, raw, true); e == nil {
+				t.Fatal("unsupported schema version accepted when rebinding")
+			}
+		})
+	}
+	decimal := bytes.Replace(data, []byte(`"schemaVersion": 1`), []byte(`"schemaVersion": 1.0`), 1)
+	if _, e := validatePersonal(root, decimal, false); e == nil {
+		t.Fatal("non-integer schema version accepted")
+	}
+}
+
 func makeKey(t *testing.T, root, path string) []string {
 	t.Helper()
 	args := []string{"-o", path}
@@ -352,5 +389,95 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	after, _ = os.ReadFile(p)
 	if !bytes.Equal(got, after) {
 		t.Fatal("local identity changed after denial")
+	}
+
+	// Simulate a backup made by the original unversioned manager.
+	var obj map[string]any
+	if e = json.Unmarshal(data, &obj); e != nil {
+		t.Fatal(e)
+	}
+	delete(obj, "schemaVersion")
+	legacy, _ := json.Marshal(obj)
+	recipients, e := publicRecipients(root, key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	oldCipher, e := encrypt(root, legacy, recipients)
+	if e != nil {
+		t.Fatal(e)
+	}
+	oldDest := filepath.Join(root, "personal", "legacy.json.enc")
+	if e = os.WriteFile(oldDest, oldCipher, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Remove(p); e != nil {
+		t.Fatal(e)
+	}
+	if e = action("restore", "legacy\nn\n"); e != nil {
+		t.Fatal("legacy restore failed", e)
+	}
+	got, e = os.ReadFile(p)
+	if e != nil || !bytes.Equal(got, data) {
+		t.Fatal("legacy restore did not migrate to schema 1", e)
+	}
+	out.Reset()
+	if e = action("verify", "legacy\n"); e != nil || !strings.Contains(out.String(), "after schema normalization") {
+		t.Fatal("legacy backup did not verify against migrated file", e)
+	}
+	after, _ = os.ReadFile(oldDest)
+	if !bytes.Equal(oldCipher, after) {
+		t.Fatal("legacy backup was modified")
+	}
+
+	// A new backup from unversioned local data is versioned without replacing
+	// the local file, and verification recognizes the same configuration.
+	if e = os.WriteFile(p, legacy, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = action("encrypt", "\nversioned\ny\n"); e != nil {
+		t.Fatal(e)
+	}
+	newCipher, e := os.ReadFile(filepath.Join(root, "personal", "versioned.json.enc"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e = decrypt(root, newCipher)
+	if e != nil || !bytes.Equal(got, data) {
+		t.Fatal("new backup is not schema version 1", e)
+	}
+	after, _ = os.ReadFile(p)
+	if !bytes.Equal(legacy, after) {
+		t.Fatal("encryption unexpectedly rewrote local file")
+	}
+	out.Reset()
+	if e = action("verify", "versioned\n"); e != nil || !strings.Contains(out.String(), "after schema normalization") {
+		t.Fatal("versioned backup did not verify against legacy local data", e)
+	}
+
+	// Future schema versions must never overwrite a local file or be backed up.
+	obj["schemaVersion"] = 2
+	future, _ := json.Marshal(obj)
+	futureCipher, e := encrypt(root, future, recipients)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(root, "personal", "future.json.enc"), futureCipher, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = action("restore", "future\nn\ny\n"); e == nil {
+		t.Fatal("restored unsupported schema version")
+	}
+	after, _ = os.ReadFile(p)
+	if !bytes.Equal(legacy, after) {
+		t.Fatal("unsupported restore rewrote local file")
+	}
+	if e = os.WriteFile(p, future, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e = action("encrypt", "\nunsupported\ny\n"); e == nil {
+		t.Fatal("encrypted unsupported schema version")
+	}
+	if _, e = os.Stat(filepath.Join(root, "personal", "unsupported.json.enc")); !os.IsNotExist(e) {
+		t.Fatal("unsupported backup written")
 	}
 }
