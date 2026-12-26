@@ -6,3 +6,18 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+
+  # Keep the optional Go TUI current, independently of the Nix flake.
+  - package-ecosystem: "gomod"
+    directory: "/tui"
+    schedule:
+      interval: "weekly"
+    allow:
+      - dependency-type: "all"
+    groups:
+      tui-go-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
