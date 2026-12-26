@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -171,6 +172,42 @@ func TestSymlinkedCheckoutAncestor(t *testing.T) {
 	}
 	if _, err := backupPath(aliasRepo, "host"); err == nil {
 		t.Fatal("accepted redirected backup directory")
+	}
+}
+
+func TestHostnameForOS(t *testing.T) {
+	failure := errors.New("hostname lookup failed")
+	for _, tc := range []struct {
+		name, goos, result, wantHost, wantSystem string
+		lookupErr                                error
+		wantErr                                  bool
+	}{
+		{name: "darwin", goos: "darwin", result: "mac-test\n", wantHost: "mac-test", wantSystem: "Darwin"},
+		{name: "linux", goos: "linux", result: "linux-test", wantHost: "linux-test", wantSystem: "Linux"},
+		{name: "darwin lookup failure", goos: "darwin", lookupErr: failure, wantErr: true},
+		{name: "linux lookup failure", goos: "linux", lookupErr: failure, wantErr: true},
+		{name: "darwin blank", goos: "darwin", result: " \n", wantErr: true},
+		{name: "linux blank", goos: "linux", result: " ", wantErr: true},
+		{name: "unsupported", goos: "windows", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			darwinCalls, linuxCalls := 0, 0
+			host, system, err := hostnameForOS(tc.goos,
+				func() (string, error) { darwinCalls++; return tc.result, tc.lookupErr },
+				func() (string, error) { linuxCalls++; return tc.result, tc.lookupErr },
+			)
+			if tc.goos == "darwin" && (darwinCalls != 1 || linuxCalls != 0) ||
+				tc.goos == "linux" && (linuxCalls != 1 || darwinCalls != 0) ||
+				tc.goos == "windows" && (darwinCalls != 0 || linuxCalls != 0) {
+				t.Fatal("looked up the wrong hostname source")
+			}
+			if (err != nil) != tc.wantErr || host != tc.wantHost || system != tc.wantSystem {
+				t.Fatal("unexpected hostname result", host, system, err)
+			}
+			if tc.lookupErr != nil && !errors.Is(err, tc.lookupErr) {
+				t.Fatal("lookup failure was not propagated")
+			}
+		})
 	}
 }
 

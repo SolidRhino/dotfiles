@@ -323,27 +323,45 @@ func decrypt(root string, data []byte) ([]byte, error) {
 	}
 	return capture(root, "sops", env, data, "decrypt", "--input-type", "json", "--output-type", "binary", "/dev/stdin")
 }
-func localIdentity(root string) (string, string, string, error) {
-	u, e := capture(root, "id", nil, nil, "-un")
-	if e != nil {
-		return "", "", "", e
-	}
-	system := "Linux"
-	if runtime.GOOS == "darwin" {
+
+// Darwin uses LocalHostName because that is the value nix-darwin selects.
+// Linux uses the kernel hostname. Never query or propagate the other source.
+func hostnameForOS(goos string, darwinHostname, linuxHostname func() (string, error)) (string, string, error) {
+	var hostname, system string
+	var err error
+	switch goos {
+	case "darwin":
 		system = "Darwin"
-	} else if runtime.GOOS != "linux" {
-		return "", "", "", errors.New("unsupported operating system")
+		hostname, err = darwinHostname()
+	case "linux":
+		system = "Linux"
+		hostname, err = linuxHostname()
+	default:
+		return "", "", errors.New("unsupported operating system")
 	}
-	hostname, e := os.Hostname()
-	if system == "Darwin" {
+	if err != nil {
+		return "", "", err
+	}
+	hostname = strings.TrimSpace(hostname)
+	if hostname == "" {
+		return "", "", errors.New("empty hostname")
+	}
+	return hostname, system, nil
+}
+
+func localIdentity(root string) (string, string, string, error) {
+	u, err := capture(root, "id", nil, nil, "-un")
+	if err != nil {
+		return "", "", "", err
+	}
+	hostname, system, err := hostnameForOS(runtime.GOOS, func() (string, error) {
 		out, err := capture(root, "scutil", nil, nil, "--get", "LocalHostName")
-		if err != nil {
-			return "", "", "", err
-		}
-		hostname = strings.TrimSpace(string(out))
-		e = nil
+		return string(out), err
+	}, os.Hostname)
+	if err != nil {
+		return "", "", "", err
 	}
-	return strings.TrimSpace(string(u)), hostname, system, e
+	return strings.TrimSpace(string(u)), hostname, system, nil
 }
 func validatePersonal(root string, data []byte, rebind bool) ([]byte, error) {
 	user, host, system, e := localIdentity(root)
