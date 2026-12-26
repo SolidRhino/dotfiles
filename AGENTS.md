@@ -2,7 +2,7 @@
 
 Personal dotfiles as a single Nix flake. One pin builds the macOS machine, Linux desktops and, through an exported module, a NixOS server. Home Manager owns every user config file; nix-darwin owns Homebrew, App Store apps and PAM.
 
-No application code, no test framework. The "code" is Nix modules, and the work is declaring program configuration accurately without giving one file two owners.
+The Nix modules are the declarative configuration. The optional Go TUI under tui/ wraps the existing commands and SOPS/age; it must never duplicate rebuild logic, store plaintext in Git, or bypass activation confirmations.
 
 ## Project Overview
 

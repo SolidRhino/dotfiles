@@ -103,6 +103,9 @@ jobs:
           bash scripts/test-rebuild.sh
           python3 -B scripts/test-update-flake-group.py
 
+      - name: Test Go dotfiles manager and encrypted restore
+        run: nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui-test
+
       - name: Build native Home Manager generation
         id: home
         env:

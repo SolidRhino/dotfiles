@@ -1,0 +1,264 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func testRepo(t *testing.T) string {
+	t.Helper()
+	root, e := filepath.Abs("..")
+	if e != nil {
+		t.Fatal(e)
+	}
+	root, e = filepath.EvalSymlinks(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return root
+}
+func fixture(t *testing.T, root string) []byte {
+	t.Helper()
+	raw, e := os.ReadFile(filepath.Join(root, "identity.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var obj map[string]any
+	if e = json.Unmarshal(raw, &obj); e != nil {
+		t.Fatal(e)
+	}
+	u, h, _, e := localIdentity(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	obj["profile"] = "personal"
+	obj["username"] = u
+	obj["hostname"] = h
+	obj["git"] = map[string]string{"name": "Fictional Private Name", "email": "fake-private@example.invalid", "publicSigningKey": ""}
+	data, e := json.MarshalIndent(obj, "", "  ")
+	if e != nil {
+		t.Fatal(e)
+	}
+	return append(data, '\n')
+}
+func TestMenuNavigationAndConfirmation(t *testing.T) {
+	m := model{group: -1}
+	step := func(k tea.KeyMsg) {
+		next, cmd := m.Update(k)
+		if cmd != nil {
+			t.Fatal("unexpected action launched")
+		}
+		m = next.(model)
+	}
+	step(tea.KeyMsg{Type: tea.KeyDown})
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.group != 1 {
+		t.Fatal(m)
+	}
+	step(tea.KeyMsg{Type: tea.KeyDown})
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.confirm || !strings.Contains(m.View(), "Confirm Generate local key") {
+		t.Fatal("missing explicit confirmation")
+	}
+	step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if m.confirm {
+		t.Fatal("cancel failed")
+	}
+	step(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.group != -1 {
+		t.Fatal("back failed")
+	}
+}
+func TestPathsAndAtomicWrites(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "repo")
+	if e := os.Mkdir(repo, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := privatePath(repo, filepath.Join(repo, "keys.txt")); e == nil {
+		t.Fatal("key path in checkout accepted")
+	}
+	if _, e := backupPath(repo, "../oops"); e == nil {
+		t.Fatal("traversal accepted")
+	}
+	p := filepath.Join(dir, "config", "file")
+	if e := atomicWrite(p, []byte("one"), nil, false); e != nil {
+		t.Fatal(e)
+	}
+	st, e := os.Stat(p)
+	if e != nil || st.Mode().Perm() != 0600 {
+		t.Fatal("file not owner-only", e)
+	}
+	if e = atomicWrite(p, []byte("two"), nil, false); e == nil {
+		t.Fatal("overwrote a file")
+	}
+	if e = atomicWrite(p, []byte("two"), []byte("stale"), true); e == nil {
+		t.Fatal("overwrote changed contents")
+	}
+	if e = atomicWrite(p, []byte("two"), []byte("one"), true); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Chmod(p, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = privatePath(repo, p); e == nil {
+		t.Fatal("accepted loose permissions")
+	}
+	if e = os.Symlink(filepath.Dir(p), filepath.Join(repo, "personal")); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = backupPath(repo, "host"); e == nil {
+		t.Fatal("accepted symlink backup dir")
+	}
+}
+func TestPersonalValidation(t *testing.T) {
+	root := testRepo(t)
+	data := fixture(t, root)
+	if _, e := validatePersonal(root, data, false); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := validatePersonal(root, bytes.Replace(data, []byte("\"personal\""), []byte("\"example\""), 1), false); e == nil {
+		t.Fatal("accepted CI example")
+	}
+	if _, e := validatePersonal(root, []byte("not json"), false); e == nil {
+		t.Fatal("accepted malformed file")
+	}
+	var obj map[string]any
+	_ = json.Unmarshal(data, &obj)
+	obj["username"] = "different-user"
+	obj["hostname"] = "different-host"
+	wrong, _ := json.Marshal(obj)
+	if _, e := validatePersonal(root, wrong, false); e == nil {
+		t.Fatal("accepted incorrect user")
+	}
+	if _, e := validatePersonal(root, wrong, true); e != nil {
+		t.Fatal("could not bind to new host", e)
+	}
+}
+func makeKey(t *testing.T, root, path string) []string {
+	t.Helper()
+	args := []string{"-o", path}
+	help, _ := exec.Command("age-keygen", "-help").CombinedOutput()
+	if bytes.Contains(help, []byte("-pq=false")) {
+		args = append([]string{"-pq=false"}, args...)
+	}
+	if _, e := capture(root, "age-keygen", nil, nil, args...); e != nil {
+		t.Fatal(e)
+	}
+	keys, e := publicRecipients(root, path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return keys
+}
+func TestSOPSMultiRecipientRoundTrip(t *testing.T) {
+	root := testRepo(t)
+	dir := t.TempDir()
+	machine := filepath.Join(dir, "machine.agekey")
+	recovery := filepath.Join(dir, "recovery.agekey")
+	wrong := filepath.Join(dir, "wrong.agekey")
+	keys := makeKey(t, root, machine)
+	keys = append(keys, makeKey(t, root, recovery)...)
+	makeKey(t, root, wrong)
+	t.Setenv("SOPS_AGE_KEY_FILE", machine)
+	plain := fixture(t, root)
+	cipher, e := encrypt(root, plain, keys)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, str := range []string{"Fictional Private Name", "fake-private@example.invalid", "sshHosts", "homebrew", "publicSigningKey"} {
+		if bytes.Contains(cipher, []byte(str)) {
+			t.Fatal("plaintext leaked", str)
+		}
+	}
+	got, e := decrypt(root, cipher)
+	if e != nil || !bytes.Equal(got, plain) {
+		t.Fatal("machine decrypt failed", e)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", recovery)
+	got, e = decrypt(root, cipher)
+	if e != nil || !bytes.Equal(got, plain) {
+		t.Fatal("recovery decrypt failed", e)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", wrong)
+	if _, e = decrypt(root, cipher); e == nil {
+		t.Fatal("wrong key could decrypt")
+	}
+	if _, e = decrypt(root, plain); e == nil {
+		t.Fatal("accepted plaintext")
+	}
+}
+func TestBackupAndRestoreActions(t *testing.T) {
+	source := testRepo(t)
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if e := os.MkdirAll(filepath.Join(root, "scripts"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	validator, e := os.ReadFile(filepath.Join(source, "scripts", "validate-personal.py"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(root, "scripts", "validate-personal.py"), validator, 0600); e != nil {
+		t.Fatal(e)
+	}
+	key := filepath.Join(dir, "key")
+	makeKey(t, root, key)
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	p := filepath.Join(dir, "personal.json")
+	data := fixture(t, source)
+	if e = os.WriteFile(p, data, 0600); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("DOTFILES_PERSONAL_FILE", p)
+	var out bytes.Buffer
+	action := func(a, input string) error {
+		return runAction(root, a, console{bufio.NewReader(strings.NewReader(input)), &out})
+	}
+	if e = action("encrypt", "\nworkstation\ny\n"); e != nil {
+		t.Fatal(e)
+	}
+	dest := filepath.Join(root, "personal", "workstation.json.enc")
+	cipher, e := os.ReadFile(dest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = action("encrypt", "\nworkstation\nn\n"); e == nil {
+		t.Fatal("overwrite not cancelled")
+	}
+	after, _ := os.ReadFile(dest)
+	if !bytes.Equal(cipher, after) {
+		t.Fatal("cipher changed after denial")
+	}
+	if e = action("verify", "workstation\n"); e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(out.String(), "exactly matches") {
+		t.Fatal("backup verification missing")
+	}
+	if e = os.Remove(p); e != nil {
+		t.Fatal(e)
+	}
+	if e = action("restore", "workstation\nn\n"); e != nil {
+		t.Fatal(e)
+	}
+	got, e := os.ReadFile(p)
+	if e != nil || !bytes.Equal(got, data) {
+		t.Fatal("restored file differs", e)
+	}
+	if e = action("restore", "workstation\nn\nn\n"); e == nil {
+		t.Fatal("restore replaced without confirmation")
+	}
+	after, _ = os.ReadFile(p)
+	if !bytes.Equal(got, after) {
+		t.Fatal("local identity changed after denial")
+	}
+}
