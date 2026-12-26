@@ -45,9 +45,38 @@ func resolved(path string) (string, error) {
 	}
 	return filepath.Join(base, filepath.Base(path)), nil
 }
+
+// Compare physical paths, not spellings such as /var and /private/var on
+// Darwin. If either path cannot be resolved, treat it as unsafe.
 func inside(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+	root, err := resolved(root)
+	if err != nil {
+		return true
+	}
+	path, err = resolved(path)
+	if err != nil {
+		return true
+	}
+	// File identity also handles case-insensitive filesystems, where two
+	// different spellings of a checkout can refer to the same directory.
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return true
+	}
+	for {
+		info, err := os.Stat(path)
+		if err == nil && os.SameFile(rootInfo, info) {
+			return true
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
 }
 func privatePath(root, path string) (string, error) {
 	abs, err := filepath.Abs(path)
@@ -105,6 +134,12 @@ func readPrivate(root, path string) ([]byte, error) {
 func backupPath(root, label string) (string, error) {
 	if !labelPattern.MatchString(label) {
 		return "", errors.New("use a neutral label of 1–48 lowercase letters, digits or hyphens")
+	}
+	// A symlink in an ancestor of the checkout is legitimate, but the
+	// personal directory itself may never redirect outside the checkout.
+	root, err := resolved(root)
+	if err != nil {
+		return "", err
 	}
 	dir := filepath.Join(root, "personal")
 	got, err := resolved(dir)

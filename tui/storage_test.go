@@ -119,6 +119,61 @@ func TestPathsAndAtomicWrites(t *testing.T) {
 		t.Fatal("accepted symlink backup dir")
 	}
 }
+
+// macOS exposes temporary files via /var -> /private/var. Reproduce the
+// alias even on Linux to ensure a private key cannot slip into Git.
+func TestSymlinkedCheckoutAncestor(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	repo := filepath.Join(real, "repo")
+	if err := os.MkdirAll(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Fatal(err)
+	}
+	aliasRepo := filepath.Join(alias, "repo")
+	for _, root := range []string{repo, aliasRepo} {
+		for _, path := range []string{filepath.Join(repo, "keys.txt"), filepath.Join(aliasRepo, "keys.txt")} {
+			if _, err := privatePath(root, path); err == nil {
+				t.Fatal("accepted private key inside aliased checkout")
+			}
+		}
+		if _, err := privatePath(root, filepath.Join(real, "keys.txt")); err != nil {
+			t.Fatal("rejected private file outside checkout", err)
+		}
+		want, err := resolved(filepath.Join(repo, "personal", "host.json.enc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := backupPath(root, "host")
+		if err != nil || got != want {
+			t.Fatal("rejected valid encrypted backup through ancestor alias", err)
+		}
+	}
+	// Case variants are aliases on case-insensitive volumes (usually macOS).
+	upperRepo := filepath.Join(real, "REPO")
+	if info, err := os.Stat(upperRepo); err == nil {
+		original, err := os.Stat(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if os.SameFile(original, info) {
+			if _, err := privatePath(repo, filepath.Join(upperRepo, "keys.txt")); err == nil {
+				t.Fatal("accepted private key through case-variant checkout")
+			}
+		}
+	}
+	// A symlink at the actual backup directory is still prohibited.
+	if err := os.Symlink(real, filepath.Join(repo, "personal")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backupPath(aliasRepo, "host"); err == nil {
+		t.Fatal("accepted redirected backup directory")
+	}
+}
+
 func TestPersonalValidation(t *testing.T) {
 	root := testRepo(t)
 	data := fixture(t, root)

@@ -184,8 +184,8 @@ shell:
 
 # Interactive dotfiles manager; all activation remains in the existing recipes
 tui:
-    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age nixpkgs#python3 nixpkgs#just nixpkgs#jq --command go -C tui run -mod=readonly . --repo ..
+    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age nixpkgs#python3 nixpkgs#just nixpkgs#jq --command env -u GOROOT -u GOTOOLDIR GOENV=off GOTOOLCHAIN=local go -C tui run -mod=readonly . --repo ..
 
 # Exercise the TUI and encrypted backup/restore with disposable test keys
 tui-test:
-    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age nixpkgs#python3 --command go -C tui test -mod=readonly ./...
+    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age nixpkgs#python3 --command env -u GOROOT -u GOTOOLDIR GOENV=off GOTOOLCHAIN=local go -C tui test -mod=readonly ./...
