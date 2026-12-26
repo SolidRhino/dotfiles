@@ -214,7 +214,9 @@ func runAction(root, a string, c console) error {
 		if e != nil {
 			return e
 		}
-		if _, e = validatePersonal(root, data, false); e != nil {
+		// Encrypt the validated, versioned representation; do not rewrite the local file.
+		data, e = validatePersonal(root, data, false)
+		if e != nil {
 			return e
 		}
 		kp, e := keyPath(root)
@@ -298,7 +300,15 @@ func runAction(root, a string, c console) error {
 			if bytes.Equal(local, data) {
 				fmt.Fprintln(c.out, "Backup decrypts and exactly matches the local personal configuration.")
 			} else {
-				fmt.Fprintln(c.out, "Backup decrypts, but differs from the current local configuration.")
+				// Legacy files can be equivalent after adding schemaVersion and
+				// canonicalizing JSON, without rewriting either input.
+				localNormal, localErr := validatePersonal(root, local, false)
+				backupNormal, backupErr := validatePersonal(root, data, false)
+				if localErr == nil && backupErr == nil && bytes.Equal(localNormal, backupNormal) {
+					fmt.Fprintln(c.out, "Backup decrypts and matches the local personal configuration after schema normalization.")
+				} else {
+					fmt.Fprintln(c.out, "Backup decrypts, but differs from the current local configuration.")
+				}
 			}
 			return nil
 		}
@@ -306,9 +316,6 @@ func runAction(root, a string, c console) error {
 		normalized, e := validatePersonal(root, data, rebind)
 		if e != nil {
 			return e
-		}
-		if !rebind {
-			normalized = data
 		}
 		return installPersonal(root, normalized, c)
 	case "edit":

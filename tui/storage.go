@@ -395,7 +395,7 @@ func validatePersonal(root string, data []byte, rebind bool) ([]byte, error) {
 	normal := filepath.Join(tmp, "normalized.json")
 	_, e = capture(root, "python3", nil, nil, filepath.Join(root, "scripts", "validate-personal.py"), path, root, user, system, normal)
 	if e != nil {
-		return nil, errors.New("personal configuration failed validation (check profile, current user and hostname, public Git key, SSH aliases and app inventories)")
+		return nil, errors.New("personal configuration failed validation (check schemaVersion, profile, current user and hostname, public Git key, SSH aliases and app inventories)")
 	}
 	return os.ReadFile(normal)
 }

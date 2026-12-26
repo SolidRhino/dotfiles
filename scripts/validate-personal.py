@@ -17,7 +17,13 @@ require(not path.is_relative_to(repo), "keep the file outside the Git checkout")
 require(path.stat().st_mode & 0o077 == 0, "file must be readable only by its owner (chmod 600)")
 try:
     data = json.loads(path.read_text())
-    require(set(data) == {"profile", "username", "hostname", "git", "sshHosts", "homebrew"}, "unexpected or missing fields")
+    require(isinstance(data, dict), "expected a JSON object")
+    # Unversioned configurations from before schema tracking are version 1.
+    # Reject future versions rather than silently dropping fields or guessing.
+    data.setdefault("schemaVersion", 1)
+    require(type(data["schemaVersion"]) is int and data["schemaVersion"] == 1,
+            "unsupported schemaVersion (expected integer 1)")
+    require(set(data) == {"schemaVersion", "profile", "username", "hostname", "git", "sshHosts", "homebrew"}, "unexpected or missing fields")
     require(data["profile"] == "personal", "set profile to personal; the example is not activatable")
     require(data["username"] == sys.argv[3] and data["username"] != "dotfiles-ci", "username must match the current user")
     require(isinstance(data["hostname"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", data["hostname"]) and data["hostname"] != "dotfiles-ci", "invalid real hostname")
@@ -35,6 +41,6 @@ try:
         require(isinstance(values, list) and all(clean(v) for v in values) and len(values) == len(set(values)), "invalid or duplicate " + key)
     require(all(v in brew["casks"] for v in ("visual-studio-code", "setapp")), "current app reconciliation requires VS Code and Setapp casks")
     require(isinstance(brew["masApps"], dict) and all(clean(k) and type(v) is int and v > 0 for k, v in brew["masApps"].items()), "invalid Mac App Store inventory")
-    Path(sys.argv[5]).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    Path(sys.argv[5]).write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 except (OSError, ValueError, TypeError, KeyError) as error:
     sys.exit("Personal configuration is invalid (" + type(error).__name__ + ")")

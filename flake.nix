@@ -118,7 +118,16 @@
       ...
     }:
     let
-      identity = builtins.fromJSON (builtins.readFile ./identity.json);
+      checkSchemaVersion =
+        personal:
+        let
+          schemaVersion = personal.schemaVersion or 1;
+        in
+        if builtins.isInt schemaVersion && schemaVersion == 1 then
+          personal
+        else
+          throw "Unsupported personal configuration schemaVersion (expected integer 1)";
+      identity = checkSchemaVersion (builtins.fromJSON (builtins.readFile ./identity.json));
       inherit (identity) username hostname;
 
       darwinSystems = [ "aarch64-darwin" ];
@@ -241,6 +250,9 @@
       # Hosts supply their own non-secret identity rather than using the CI fixture.
       lib.mkNixosModule =
         personal:
+        let
+          checked = checkSchemaVersion personal;
+        in
         import ./modules/nixos.nix {
           inherit
             self
@@ -249,8 +261,8 @@
             nixvim
             claude-code-nix
             ;
-          inherit (personal) username;
-          identity = personal;
+          inherit (checked) username;
+          identity = checked;
         };
 
       # Build and smoke-test the exact editor input separately before the
