@@ -78,6 +78,101 @@ func TestMenuNavigationAndConfirmation(t *testing.T) {
 		t.Fatal("back failed")
 	}
 }
+func TestSimplifiedMenus(t *testing.T) {
+	want := []string{"Configuration", "Backup & Recovery", "System"}
+	if len(sections) != len(want) {
+		t.Fatal("unexpected number of menus")
+	}
+	seen := map[string]bool{}
+	for i, section := range sections {
+		if section.title != want[i] {
+			t.Fatal("unexpected menu", section.title)
+		}
+		for _, item := range section.entries {
+			if seen[item.action] {
+				t.Fatal("duplicate action", item.action)
+			}
+			seen[item.action] = true
+		}
+	}
+	for _, action := range []string{"machines", "edit", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
+		if !seen[action] {
+			t.Fatal("missing action", action)
+		}
+	}
+}
+
+func TestBackupPicker(t *testing.T) {
+	root := t.TempDir()
+	m := model{root: root, self: "dotfiles-manager", group: 1, cursor: 4}
+	step := func(k tea.KeyMsg) tea.Cmd {
+		next, cmd := m.Update(k)
+		m = next.(model)
+		return cmd
+	}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+	up := tea.KeyMsg{Type: tea.KeyUp}
+	esc := tea.KeyMsg{Type: tea.KeyEsc}
+	if cmd := step(enter); cmd != nil || len(m.backupChoices) != 0 || !strings.Contains(m.status, "No encrypted backups") {
+		t.Fatal("empty list did not give safe guidance")
+	}
+	dir := filepath.Join(root, "personal")
+	if e := os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	write := func(name string) {
+		if e := os.WriteFile(filepath.Join(dir, name), []byte("test fixture"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write("macbook.json.enc")
+	write("not-a-backup.txt")
+	write("Invalid.json.enc")
+	if e := os.Symlink(filepath.Join(dir, "macbook.json.enc"), filepath.Join(dir, "alias.json.enc")); e != nil {
+		t.Fatal(e)
+	}
+	if cmd := step(enter); cmd != nil || len(m.backupChoices) != 1 || !strings.Contains(m.View(), "> macbook") {
+		t.Fatal("single valid backup not preselected")
+	}
+	if cmd := step(down); cmd != nil || m.backupCursor != 0 {
+		t.Fatal("cursor moved beyond single backup")
+	}
+	if cmd := step(esc); cmd != nil || len(m.backupChoices) != 0 || m.cursor != 4 {
+		t.Fatal("picker cancellation failed")
+	}
+	write("server.json.enc")
+	if cmd := step(enter); cmd != nil || len(m.backupChoices) != 2 || m.backupChoices[0] != "macbook" || m.backupChoices[1] != "server" {
+		t.Fatal("valid backups not listed in label order")
+	}
+	step(down)
+	step(down)
+	if m.backupCursor != 1 || !strings.Contains(m.View(), "> server") {
+		t.Fatal("multiple-backup navigation failed")
+	}
+	step(up)
+	if m.backupCursor != 0 {
+		t.Fatal("up navigation failed")
+	}
+	if cmd := step(enter); cmd == nil || m.confirm || len(m.backupChoices) != 0 || m.backupLabel != "" {
+		t.Fatal("verify should launch the exact selected backup and reset picker")
+	}
+	step(down) // Restore remains the next item.
+	step(enter)
+	step(down)
+	if cmd := step(enter); cmd != nil || !m.confirm || m.backupLabel != "server" || !strings.Contains(m.View(), "Confirm Restore encrypted backup (server)?") {
+		t.Fatal("restore confirmation omitted selected label")
+	}
+	if cmd := step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}}); cmd != nil || m.confirm || m.backupLabel != "" {
+		t.Fatal("restore cancellation did not clear selection")
+	}
+	step(enter)
+	step(enter)
+	if cmd := step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}}); cmd == nil || m.confirm || m.backupLabel != "" {
+		t.Fatal("confirmed restore did not launch")
+	}
+}
+
 func TestPathsAndAtomicWrites(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
@@ -349,10 +444,10 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	}
 	t.Setenv("DOTFILES_PERSONAL_FILE", p)
 	var out bytes.Buffer
-	action := func(a, input string) error {
-		return runAction(root, a, console{bufio.NewReader(strings.NewReader(input)), &out})
+	action := func(a, label, input string) error {
+		return runAction(root, a, label, console{bufio.NewReader(strings.NewReader(input)), &out})
 	}
-	if e = action("encrypt", "\nworkstation\ny\n"); e != nil {
+	if e = action("encrypt", "", "\nworkstation\ny\n"); e != nil {
 		t.Fatal(e)
 	}
 	dest := filepath.Join(root, "personal", "workstation.json.enc")
@@ -360,14 +455,20 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = action("encrypt", "\nworkstation\nn\n"); e == nil {
+	if e = action("encrypt", "", "\nworkstation\nn\n"); e == nil {
 		t.Fatal("overwrite not cancelled")
 	}
 	after, _ := os.ReadFile(dest)
 	if !bytes.Equal(cipher, after) {
 		t.Fatal("cipher changed after denial")
 	}
-	if e = action("verify", "workstation\n"); e != nil {
+	if e = action("verify", "../workstation", ""); e == nil {
+		t.Fatal("invalid selected backup accepted")
+	}
+	if e = action("restore", "missing", ""); e == nil {
+		t.Fatal("missing selected backup accepted")
+	}
+	if e = action("verify", "workstation", ""); e != nil {
 		t.Fatal(e)
 	}
 	if !strings.Contains(out.String(), "exactly matches") {
@@ -376,14 +477,14 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e = os.Remove(p); e != nil {
 		t.Fatal(e)
 	}
-	if e = action("restore", "workstation\nn\n"); e != nil {
+	if e = action("restore", "workstation", "n\n"); e != nil {
 		t.Fatal(e)
 	}
 	got, e := os.ReadFile(p)
 	if e != nil || !bytes.Equal(got, data) {
 		t.Fatal("restored file differs", e)
 	}
-	if e = action("restore", "workstation\nn\nn\n"); e == nil {
+	if e = action("restore", "workstation", "n\nn\n"); e == nil {
 		t.Fatal("restore replaced without confirmation")
 	}
 	after, _ = os.ReadFile(p)
@@ -413,7 +514,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e = os.Remove(p); e != nil {
 		t.Fatal(e)
 	}
-	if e = action("restore", "legacy\nn\n"); e != nil {
+	if e = action("restore", "legacy", "n\n"); e != nil {
 		t.Fatal("legacy restore failed", e)
 	}
 	got, e = os.ReadFile(p)
@@ -421,7 +522,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 		t.Fatal("legacy restore did not migrate to schema 1", e)
 	}
 	out.Reset()
-	if e = action("verify", "legacy\n"); e != nil || !strings.Contains(out.String(), "after schema normalization") {
+	if e = action("verify", "legacy", ""); e != nil || !strings.Contains(out.String(), "after schema normalization") {
 		t.Fatal("legacy backup did not verify against migrated file", e)
 	}
 	after, _ = os.ReadFile(oldDest)
@@ -434,7 +535,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e = os.WriteFile(p, legacy, 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e = action("encrypt", "\nversioned\ny\n"); e != nil {
+	if e = action("encrypt", "", "\nversioned\ny\n"); e != nil {
 		t.Fatal(e)
 	}
 	newCipher, e := os.ReadFile(filepath.Join(root, "personal", "versioned.json.enc"))
@@ -450,7 +551,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 		t.Fatal("encryption unexpectedly rewrote local file")
 	}
 	out.Reset()
-	if e = action("verify", "versioned\n"); e != nil || !strings.Contains(out.String(), "after schema normalization") {
+	if e = action("verify", "versioned", ""); e != nil || !strings.Contains(out.String(), "after schema normalization") {
 		t.Fatal("versioned backup did not verify against legacy local data", e)
 	}
 
@@ -464,7 +565,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(root, "personal", "future.json.enc"), futureCipher, 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e = action("restore", "future\nn\ny\n"); e == nil {
+	if e = action("restore", "future", "n\ny\n"); e == nil {
 		t.Fatal("restored unsupported schema version")
 	}
 	after, _ = os.ReadFile(p)
@@ -474,7 +575,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e = os.WriteFile(p, future, 0600); e != nil {
 		t.Fatal(e)
 	}
-	if e = action("encrypt", "\nunsupported\ny\n"); e == nil {
+	if e = action("encrypt", "", "\nunsupported\ny\n"); e == nil {
 		t.Fatal("encrypted unsupported schema version")
 	}
 	if _, e = os.Stat(filepath.Join(root, "personal", "unsupported.json.enc")); !os.IsNotExist(e) {

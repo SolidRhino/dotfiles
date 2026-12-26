@@ -37,7 +37,7 @@ func showBackups(root string, c console) error {
 	}
 	return nil
 }
-func chooseBackup(root string, c console) (string, error) {
+func promptBackupLabel(root string, c console) (string, error) {
 	if e := showBackups(root, c); e != nil {
 		return "", e
 	}
@@ -66,7 +66,7 @@ func installPersonal(root string, data []byte, c console) error {
 	fmt.Fprintln(c.out, "Local personal configuration saved. No system activation performed. Run Preview before switching.")
 	return nil
 }
-func runAction(root, a string, c console) error {
+func runAction(root, a, selectedBackup string, c console) error {
 	switch a {
 	case "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean":
 		if a == "switch" {
@@ -239,7 +239,7 @@ func runAction(root, a string, c console) error {
 			}
 		}
 		fmt.Fprintln(c.out, "Recipients for this backup:", strings.Join(keys, ", "))
-		dest, e := chooseBackup(root, c)
+		dest, e := promptBackupLabel(root, c)
 		if e != nil {
 			return e
 		}
@@ -272,7 +272,7 @@ func runAction(root, a string, c console) error {
 		fmt.Fprintln(c.out, "Encrypted backup saved and round-trip verified. No Git commit or push performed.")
 		return nil
 	case "verify", "restore":
-		path, e := chooseBackup(root, c)
+		path, e := backupPath(root, selectedBackup)
 		if e != nil {
 			return e
 		}
