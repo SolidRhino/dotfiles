@@ -15,7 +15,6 @@ GROUPS = {
         "brew-tap-pvetui",
         "brew-tap-snip",
         "brew-tap-fuse-t",
-        "brew-tap-mlx-serve",
         "brew-tap-rar",
         "brew-tap-setapp",
         "brew-tap-flux-markdown",
