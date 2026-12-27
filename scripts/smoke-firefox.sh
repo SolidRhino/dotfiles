@@ -48,6 +48,16 @@ deArrow@ajay.app dearrow
 browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
 EXTENSIONS
+# Only public filter subscriptions are managed; never lock private rules or IDs.
+# Parse the generated plist to ensure Firefox receives an array of strings.
+/usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  (."3rdparty".Extensions | keys == ["uBlock0@raymondhill.net"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite | keys == ["filterLists"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite.filterLists |
+    length == 14 and all(.[]; type == "string") and
+    index("user-filters") != null and index("NLD-0") != null and
+    index("curben-phishing") != null and index("adguard-spyware-url") != null)
+' >/dev/null
 # Verify actual Home Manager activation order, without executing activation.
 check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
 collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)

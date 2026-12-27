@@ -653,7 +653,7 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	if labels, e := listBackups(root); e != nil || len(labels) != 0 {
 		t.Fatal("browser backup mixed with identity backups", e)
 	}
-	if e = action("firefox-restore", "y\nn\n"); e != nil {
+	if e = action("firefox-restore", "y\n"); e != nil {
 		t.Fatal(e)
 	}
 	folders, e := filepath.Glob(filepath.Join(filepath.Dir(local), "firefox-addon-restore-*"))
@@ -695,62 +695,26 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	}
 }
 
-func TestUblockManagedBackup(t *testing.T) {
-	dir := t.TempDir()
-	root := filepath.Join(dir, "repo")
-	home := filepath.Join(dir, "home")
-	if e := os.Mkdir(root, 0700); e != nil {
-		t.Fatal(e)
+func TestUblockExportValidation(t *testing.T) {
+	for _, raw := range []string{
+		`{"userSettings":{},"selectedFilterLists":["ublock-filters"],"userFilters":["fictional-private.example.invalid"]}`,
+		`{"userSettings":{},"selectedFilterLists":[],"userFilters":"fictional-private.example.invalid"}`,
+	} {
+		if e := validateUblockExport([]byte(raw)); e != nil {
+			t.Fatal("valid uBlock backup rejected", e)
+		}
 	}
-	if e := os.Mkdir(home, 0700); e != nil {
-		t.Fatal(e)
+	for _, raw := range []string{`{}`, `null`, `{"userSettings":null,"selectedFilterLists":[]}`, `{"userSettings":{},"selectedFilterLists":"invalid"}`} {
+		if e := validateUblockExport([]byte(raw)); e == nil {
+			t.Fatal("invalid uBlock backup accepted")
+		}
 	}
-	backup := []byte(`{"userSettings":{"advancedUserEnabled":true},"selectedFilterLists":["ublock-filters"],"userFilters":["fictional-private.example.invalid"]}`)
-	b := addonBackup{Version: 1, Exports: map[string][]byte{"sponsorblock-options.json": []byte("{}"), "dearrow-options.json": []byte("{}"), ublockExport: backup}}
+	// Backups created before uBlock support remain restorable.
+	b := addonBackup{Version: 1, Exports: map[string][]byte{"sponsorblock-options.json": []byte("{}"), "dearrow-options.json": []byte("{}")}}
 	if e := validateAddonBackup(b); e != nil {
-		t.Fatal(e)
+		t.Fatal("old add-on backup rejected", e)
 	}
-	if e := installUblockManifest(root, home, backup); e != nil {
-		t.Fatal(e)
-	}
-	path := filepath.Join(home, "Library", "Application Support", "Mozilla", "ManagedStorage", ublockID+".json")
-	data, e := os.ReadFile(path)
-	if e != nil {
-		t.Fatal(e)
-	}
-	var manifest struct {
-		Name string `json:"name"`
-		Type string `json:"type"`
-		Data struct {
-			AdminSettings string `json:"adminSettings"`
-			ToOverwrite   struct {
-				Filters []string `json:"filters"`
-			} `json:"toOverwrite"`
-		} `json:"data"`
-	}
-	if e := json.Unmarshal(data, &manifest); e != nil || manifest.Name != ublockID || manifest.Type != "storage" || manifest.Data.AdminSettings != string(backup) || len(manifest.Data.ToOverwrite.Filters) != 1 || manifest.Data.ToOverwrite.Filters[0] != "fictional-private.example.invalid" {
-		t.Fatal("invalid managed storage manifest")
-	}
-	st, e := os.Stat(path)
-	if e != nil || st.Mode().Perm() != 0600 {
-		t.Fatal("manifest is not private")
-	}
-	if e := installUblockManifest(root, home, backup); e != nil {
-		t.Fatal("idempotent restore failed", e)
-	}
-	if e := os.WriteFile(path, []byte("{}"), 0600); e != nil {
-		t.Fatal(e)
-	}
-	if e := installUblockManifest(root, home, backup); e == nil {
-		t.Fatal("overwrote unrelated manifest")
-	}
-	if old, e := os.ReadFile(path); e != nil || string(old) != "{}" {
-		t.Fatal("existing manifest changed")
-	}
-	if _, e := ublockManifest([]byte("{}")); e == nil {
-		t.Fatal("accepted unrelated JSON")
-	}
-	if e := firefoxBackupAction(root, "unexpected", console{}); e == nil {
+	if e := firefoxBackupAction("", "unexpected", console{}); e == nil {
 		t.Fatal("unknown action accepted")
 	}
 }

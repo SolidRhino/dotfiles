@@ -61,6 +61,27 @@ in
           Status = "locked";
         };
       };
+      # Public, portable preferences only. Use Firefox's enterprise policy
+      # directly instead of importing private browser extension databases.
+      # Current uBO stock defaults plus LibreWolf's documented privacy lists
+      # and the Dutch regional list. Do not overwrite personal custom rules,
+      # trusted sites, or extension identifiers.
+      "3rdparty".Extensions."uBlock0@raymondhill.net".toOverwrite.filterLists = [
+        "user-filters"
+        "ublock-filters"
+        "ublock-badware"
+        "ublock-privacy"
+        "ublock-unbreak"
+        "ublock-quick-fixes"
+        "easylist"
+        "easyprivacy"
+        "urlhaus-1"
+        "plowe-0"
+        "adguard-spyware-url"
+        "curben-phishing"
+        "NLD-0"
+        "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/LegitimateURLShortener.txt"
+      ];
       # Declare the extension IDs but let Firefox select signed compatible
       # versions and apply extension security updates independently.
       ExtensionSettings =

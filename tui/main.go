@@ -38,7 +38,7 @@ var sections = []section{
 		{"Verify encrypted backup", "Decrypt privately and compare with the current local file", "verify", false},
 		{"Restore encrypted backup", "Validate before replacing the local file; no activation", "restore", true},
 		{"Back up Firefox add-on settings", "Encrypt browser add-on exports separately from identity", "firefox-backup", true},
-		{"Restore Firefox add-on settings", "Restore private exports and optionally apply uBlock settings", "firefox-restore", true},
+		{"Restore Firefox add-on settings", "Restore private exports for import in Firefox", "firefox-restore", true},
 	}},
 	{"System", []entry{
 		{"Check configuration", "Lint and evaluate the public fixture", "check", false},
