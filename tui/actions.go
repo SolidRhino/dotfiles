@@ -68,6 +68,8 @@ func installPersonal(root string, data []byte, c console) error {
 }
 func runAction(root, a, selectedBackup string, c console) error {
 	switch a {
+	case "firefox-backup", "firefox-restore":
+		return firefoxBackupAction(root, a, c)
 	case "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean":
 		if a == "switch" {
 			if _, e := os.Stat("/etc/NIXOS"); runtime.GOOS == "linux" && e == nil {

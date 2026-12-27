@@ -95,7 +95,7 @@ func TestSimplifiedMenus(t *testing.T) {
 			seen[item.action] = true
 		}
 	}
-	for _, action := range []string{"machines", "edit", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
+	for _, action := range []string{"machines", "edit", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "firefox-backup", "firefox-restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
 		if !seen[action] {
 			t.Fatal("missing action", action)
 		}
@@ -607,5 +607,89 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	}
 	if _, e = os.Stat(filepath.Join(root, "personal", "unsupported.json.enc")); !os.IsNotExist(e) {
 		t.Fatal("unsupported backup written")
+	}
+}
+
+func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if e := os.Mkdir(root, 0700); e != nil {
+		t.Fatal(e)
+	}
+	key := filepath.Join(dir, "key")
+	makeKey(t, root, key)
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	local := filepath.Join(dir, "config", "personal.json")
+	t.Setenv("DOTFILES_PERSONAL_FILE", local)
+	sb := filepath.Join(dir, "sponsorblock.json")
+	da := filepath.Join(dir, "dearrow.json")
+	data := filepath.Join(dir, "other.json")
+	exports := map[string][]byte{sb: []byte("{\"userID\":\"fictional-private-identifier-1\"}\n"), da: []byte("{\"userID\":\"fictional-private-identifier-2\"}\n"), data: []byte("{\"segments\":[]}\n")}
+	for p, v := range exports {
+		if e := os.WriteFile(p, v, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var out bytes.Buffer
+	action := func(a, input string) error {
+		return runAction(root, a, "", console{bufio.NewReader(strings.NewReader(input)), &out})
+	}
+	input := strings.Join([]string{sb, data, da, "", "", "y", ""}, "\n")
+	if e := action("firefox-backup", input); e != nil {
+		t.Fatal(e)
+	}
+	dest, e := firefoxBackupPath(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cipher, e := os.ReadFile(dest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = validateEnvelope(cipher); e != nil || bytes.Contains(cipher, []byte("fictional-private-identifier")) {
+		t.Fatal("not a sealed backup", e)
+	}
+	if labels, e := listBackups(root); e != nil || len(labels) != 0 {
+		t.Fatal("browser backup mixed with identity backups", e)
+	}
+	if e = action("firefox-restore", "y\n"); e != nil {
+		t.Fatal(e)
+	}
+	folders, e := filepath.Glob(filepath.Join(filepath.Dir(local), "firefox-addon-restore-*"))
+	if e != nil || len(folders) != 1 {
+		t.Fatal("missing private restore directory", e)
+	}
+	for name, src := range map[string]string{"sponsorblock-options.json": sb, "sponsorblock-data.json": data, "dearrow-options.json": da} {
+		p := filepath.Join(folders[0], name)
+		got, e := os.ReadFile(p)
+		if e != nil || !bytes.Equal(got, exports[src]) {
+			t.Fatal("restore did not preserve original bytes", e)
+		}
+		st, e := os.Stat(p)
+		if e != nil || st.Mode().Perm() != 0600 {
+			t.Fatal("restored file is not owner-only", e)
+		}
+	}
+	if _, e = os.Stat(filepath.Join(folders[0], "dearrow-data.json")); !os.IsNotExist(e) {
+		t.Fatal("unexpected optional export")
+	}
+	if e = action("firefox-backup", strings.Join([]string{sb, "", da, "", "", "n", ""}, "\n")); e == nil {
+		t.Fatal("overwrote backup without confirmation")
+	}
+	after, e := os.ReadFile(dest)
+	if e != nil || !bytes.Equal(cipher, after) {
+		t.Fatal("backup changed unexpectedly", e)
+	}
+	if _, e = readAddonExport(root, dest); e == nil {
+		t.Fatal("accepted input inside checkout")
+	}
+	if e = os.Chmod(sb, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = readAddonExport(root, sb); e == nil {
+		t.Fatal("accepted non-private export")
+	}
+	if e = validateAddonBackup(addonBackup{Version: 1, Exports: map[string][]byte{"sponsorblock-options.json": exports[sb], "dearrow-options.json": exports[da], "../escape.json": []byte("{}")}}); e == nil {
+		t.Fatal("accepted unexpected path")
 	}
 }

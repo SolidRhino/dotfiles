@@ -96,6 +96,8 @@ To back up or recover personal configuration, use **Backup & Recovery** in the T
 
 The backup uses schema version 1 (legacy unversioned files remain compatible). Restoring never activates the system. JSON fields are encrypted, but backup labels and public recipients are visible; old Git history stays decryptable by previously authorized keys. App data and secrets need their own backups.
 
+For SponsorBlock and DeArrow, use each extension's **Import/Export All Options → Save to file** (optionally **All Other Data** too). Keep those exports outside Git and make them owner-only with `chmod 600`. Select **Back up Firefox add-on settings** in the TUI to encrypt both exports using your existing age key; commit only `personal/firefox/addons.json.enc`. On a new Mac, restore the age key and personal configuration, activate Firefox and use **Restore Firefox add-on settings**. Import each restored export in its corresponding add-on via **Load from file**, then remove the restored plaintext files. Firefox installs the add-ons automatically; neither add-on provides a supported automatic import of its full settings, so this avoids modifying internal browser databases. Private IDs and license data never enter `personal.json`, the Nix store or public Git history in plaintext.
+
 ## Managing apps on macOS
 
 | Apps | Declaration |

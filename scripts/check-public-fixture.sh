@@ -12,7 +12,7 @@ fi
 
 # Only whole-file SOPS ciphertext is permitted in the encrypted backup folder.
 while IFS= read -r -d '' file; do
-  if [[ ! "$file" =~ ^personal/[a-z0-9][a-z0-9-]{0,47}\.json\.enc$ ]] ||
+  if [[ ! "$file" =~ ^personal/[a-z0-9][a-z0-9-]{0,47}\.json\.enc$ && "$file" != personal/firefox/addons.json.enc ]] ||
     [[ ! -f "$file" || -L "$file" ]] ||
     ! jq -e 'type == "object" and (keys == ["data","sops"]) and
       (.data | type == "string" and startswith("ENC[AES256_GCM,")) and
