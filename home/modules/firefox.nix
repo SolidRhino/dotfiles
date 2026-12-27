@@ -2,7 +2,6 @@
 {
   pkgs,
   lib,
-  config,
   ...
 }:
 let
@@ -22,6 +21,9 @@ let
     else
       null;
   compatible = esrMajor != null && esrMajor == betterfoxMajor;
+  checkProfile = pkgs.writeShellScript "check-firefox-profile" (
+    builtins.readFile ../../scripts/check-firefox-profile.sh
+  );
 in
 {
   assertions = [
@@ -58,15 +60,19 @@ in
     };
   };
 
-  # An existing unmanaged profile registry must be migrated intentionally,
-  # not silently moved aside by Home Manager's automatic backup extension.
-  home.activation.checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-    firefoxDir=${lib.escapeShellArg "${config.home.homeDirectory}/Library/Application Support/Firefox"}
-    if [ -e "$firefoxDir/profiles.ini" ] && [ ! -e ${lib.escapeShellArg "${config.home.homeDirectory}/.config/dotfiles/firefox.json"} ]; then
-      echo "An unmanaged Firefox profile exists; back it up and migrate it before activation." >&2
-      exit 1
-    fi
-  '';
+  # Check the prior generation's actual links before Home Manager can back up
+  # or replace any file. The approval is independent of the generated manifest.
+  home.activation = {
+    checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+      ${checkProfile} "$HOME" "''${oldGenPath:-}"
+    '';
+    finishFirefoxMigration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      approval="$HOME/.config/dotfiles/firefox-profile-migration-approved"
+      if [ -f "$approval" ] && [ ! -L "$approval" ]; then
+        run rm -- "$approval"
+      fi
+    '';
+  };
 
   # Read-only diagnostics use this generated manifest rather than guessing the
   # installed version from Homebrew or launching a browser session.

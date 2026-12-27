@@ -16,6 +16,16 @@ fi
 source_path=$(bash "$(dirname "$0")/personal-source.sh") || exit 1
 ref="path:$source_path"
 identity="$source_path/identity.json"
+# Guard each lookup: an assignment outside an if would abort under set -e.
+configured_host= configured_user=
+if command -v jq >/dev/null &&
+  configured_host=$(jq -er '.hostname | strings | select(length > 0)' "$identity" 2>/dev/null) &&
+  configured_user=$(jq -er '.username | strings | select(length > 0)' "$identity" 2>/dev/null); then
+  :
+else
+  bad "Configured hostname or username unavailable"
+  configured_host= configured_user=
+fi
 if [[ "$(uname -s)" == Darwin ]]; then
   if layout=$(bash scripts/check-homebrew-prefix.sh /opt/homebrew); then
     case "$layout" in
@@ -25,18 +35,18 @@ if [[ "$(uname -s)" == Darwin ]]; then
     esac
   else bad "Homebrew prefix needs manual review before activation"; fi
   if ! bash scripts/prepare-homebrew-taps.sh preview /opt/homebrew; then bad "Homebrew taps need manual review"; fi
-  if command -v python3 >/dev/null &&
-    setapp_apps=$(nix eval --no-update-lock-file --no-write-lock-file --json "$ref#darwinConfigurations.$(jq -er .hostname "$identity").config.homebrew.setappApps") &&
-    setapp_plan=$(python3 scripts/setapp-sync.py plan "$setapp_apps" --user "$(jq -er .username "$identity")"); then
+  if [[ -n "$configured_host" && -n "$configured_user" ]] && command -v python3 >/dev/null &&
+    setapp_apps=$(nix eval --no-update-lock-file --no-write-lock-file --json "$ref#darwinConfigurations.$configured_host.config.homebrew.setappApps") &&
+    setapp_plan=$(python3 scripts/setapp-sync.py plan "$setapp_apps" --user "$configured_user"); then
     if jq -e '.ready' <<<"$setapp_plan" >/dev/null; then
       ok "Setapp present; $(jq -r '.install | length' <<<"$setapp_plan") installs, $(jq -r '.remove | length' <<<"$setapp_plan") removals pending"
       if [[ ! -x /opt/homebrew/bin/setapp-cli ]]; then warn "Setapp CLI will be installed on switch"; fi
     else warn "Setapp: $(jq -r .reason <<<"$setapp_plan")"; fi
   else bad "Setapp preview unavailable"; fi
-  vscode_cfg="$ref#darwinConfigurations.$(jq -er .hostname "$identity").config.home-manager.users.$(jq -er .username "$identity")"
-  if command -v python3 >/dev/null &&
-    vscode_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$vscode_cfg.home.file.\".config/vscode/nix4vscode-extensions.json\".text") &&
-    vscode_status=$(python3 scripts/vscode-sync.py doctor "$vscode_manifest" --user "$(jq -er .username "$identity")" --cli /opt/homebrew/bin/code); then
+  home_cfg="$ref#darwinConfigurations.$configured_host.config.home-manager.users.$configured_user"
+  if [[ -n "$configured_host" && -n "$configured_user" ]] && command -v python3 >/dev/null &&
+    vscode_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$home_cfg.home.file.\".config/vscode/nix4vscode-extensions.json\".text") &&
+    vscode_status=$(python3 scripts/vscode-sync.py doctor "$vscode_manifest" --user "$configured_user" --cli /opt/homebrew/bin/code); then
     expected=$(jq -er '.editor.expected' <<<"$vscode_status")
     actual=$(jq -r '.editor.actual // empty' <<<"$vscode_status")
     if [[ -z "$actual" ]]; then warn "VS Code CLI absent; Homebrew will install it on switch (expected $expected)"
@@ -52,7 +62,8 @@ if [[ "$(uname -s)" == Darwin ]]; then
       )
     fi
   else bad "VS Code doctor preview unavailable"; fi
-  if firefox_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$vscode_cfg.home.file.\".config/dotfiles/firefox.json\".text") &&
+  if [[ -n "$configured_host" && -n "$configured_user" ]] &&
+    firefox_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$home_cfg.home.file.\".config/dotfiles/firefox.json\".text") &&
     jq -e '.esrMajor != null and .esrMajor == .betterfoxMajor' <<<"$firefox_manifest" >/dev/null; then
     expected=$(jq -er .version <<<"$firefox_manifest")
     installed="$HOME/Applications/Home Manager Apps/Firefox.app/Contents/Info.plist"
@@ -69,12 +80,12 @@ if [[ "$(uname -s)" == Darwin ]]; then
   else bad "Firefox ESR and Betterfox compatibility check failed"; fi
   if [[ -x /run/current-system/sw/bin/fish ]]; then fish=/run/current-system/sw/bin/fish; else fish=$(command -v fish || true); warn "Managed system Fish not installed"; fi
   if [[ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then ok "1Password SSH agent socket present"; else warn "1Password SSH agent socket absent"; fi
-  if [[ "$(scutil --get LocalHostName 2>/dev/null || true)" == "$(jq -er .hostname "$identity")" ]]; then ok "Configured Mac hostname"; else warn "Mac hostname differs from personal configuration"; fi
+  if [[ -n "$configured_host" && "$(scutil --get LocalHostName 2>/dev/null || true)" == "$configured_host" ]]; then ok "Configured Mac hostname"; else warn "Mac hostname differs from personal configuration"; fi
 else
   fish=$(command -v fish || true)
   if [[ -n "${SSH_AUTH_SOCK:-}" && -S "$SSH_AUTH_SOCK" ]]; then ok "SSH agent socket present"; else warn "SSH agent socket absent"; fi
 fi
-if [[ "$(id -un)" == "$(jq -er .username "$identity")" ]]; then ok "Configured username"; else warn "Username differs from personal configuration"; fi
+if [[ -n "$configured_user" && "$(id -un)" == "$configured_user" ]]; then ok "Configured username"; else warn "Username differs from personal configuration"; fi
 if [[ -n "$fish" && -x "$fish" ]]; then
   config="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
   if [[ -r "$config" ]]; then

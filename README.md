@@ -110,6 +110,13 @@ The backup uses schema version 1 (legacy unversioned files remain compatible). R
 - Setapp requires a signed-in account. The [Setapp CLI](https://github.com/maximlevey/setapp-cli) installs missing apps before removing undeclared ones; an empty declared list means remove all. No standalone apps are replaced.
 - The official VS Code app uses [nix4vscode](https://github.com/nix-community/nix4vscode) to pin stable extensions for its default local profile. Settings and extension data remain writable. Close VS Code before switching if possible; disable extension sync to avoid drift.
 - Firefox ESR on macOS uses the [signed binary overlay](https://github.com/bandithedoge/nixpkgs-firefox-darwin), Home Manager and the matching [Betterfox ESR](https://github.com/yokoffing/Betterfox/tree/esr153) profile. The lockfile pins both inputs; daily updates reject mismatched ESR major versions. Install and refresh using `just switch` (review `just diff` first). uBlock Origin and 1Password are declared via Firefox policies and kept compatible by Firefox's add-on updater. Existing Firefox users must back up their profile and migrate any Homebrew cask **without zap** before switching. Do not stay on an unsupported ESR if a new Betterfox branch is not yet available; review the update failure and migrate deliberately.
+- If migrating an existing Firefox profile, quit Firefox first. For any installed Homebrew Firefox cask, remove it from the declaration and uninstall it **without** `--zap`. Before activating, back up the entire profile and explicitly approve replacing the registry and managed `user.js`:
+
+  ```bash
+  bash -c 'set -e; backup=$(mktemp -d "$HOME/Firefox-profile-backup.XXXXXX"); ditto "$HOME/Library/Application Support/Firefox" "$backup/Firefox"; mkdir -p "$HOME/.config/dotfiles"; touch "$HOME/.config/dotfiles/firefox-profile-migration-approved"; printf "Profile backup: %s\n" "$backup"'
+  ```
+
+  Home Manager consumes the local approval after linking its files. The backup preserves existing profiles and data; nothing automatically imports an old profile into the managed `default` profile. Fresh installs and links from the previous Home Manager generation need no approval.
 - [OrbStack](https://orbstack.dev/) is the Docker provider; Docker CLI, Compose, Buildx and DDEV are from Nix. Open OrbStack once before using DDEV. Project runtimes remain managed by mise (`mise install`).
 
 > **Important:** Homebrew cleanup uses `zap`, which can delete app preferences and support files. Setapp and VS Code also remove undeclared entries after successful installation of declared ones. Preview and confirm removals, and back up your data first. Nix rollback does not undo mutable app changes.

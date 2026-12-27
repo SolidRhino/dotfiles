@@ -49,6 +49,7 @@ nix eval --no-update-lock-file --impure --json --expr '
   }' | jq -e '.current and .patch and (.mismatched | not) and (.notEsr | not)' >/dev/null
 nix eval --no-update-lock-file --json "$cfg.home-manager.users.$username.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" | jq -e '.DisableAppUpdate and .EnterprisePoliciesEnabled and (.ExtensionSettings | length == 2)' >/dev/null
 echo "Firefox ESR match, patch updates, mismatch rejection and policies verified"
+bash scripts/test-firefox-review.sh
 nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
   inherit (c.nix-homebrew) enable user autoMigrate enableRosetta mutableTaps;
   armPrefix = c.nix-homebrew.prefixes."/opt/homebrew".enable;

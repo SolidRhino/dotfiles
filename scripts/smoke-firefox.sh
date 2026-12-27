@@ -12,4 +12,12 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Con
 /usr/bin/codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[subject.OU] = "43AQ936H96"' "$app"
 grep -Eq "version: $major(\.[0-9]+)? ESR" "$user_js"
 grep -q 'Default=1' "$generation/home-files/Library/Application Support/Firefox/profiles.ini"
-echo "Signed Firefox ESR $version and matching generated Betterfox profile OK"
+# Verify actual Home Manager activation order, without executing activation.
+check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
+collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)
+link_line=$(grep -n -m1 'Activating.*"linkGeneration"' "$generation/activate" | cut -d: -f1)
+finish_line=$(grep -n -m1 'Activating.*"finishFirefoxMigration"' "$generation/activate" | cut -d: -f1)
+test "$check_line" -lt "$collision_line"
+test "$collision_line" -lt "$link_line"
+test "$link_line" -lt "$finish_line"
+echo "Signed Firefox ESR $version, matching Betterfox profile and migration ordering OK"
