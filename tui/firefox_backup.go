@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 const maxAddonExport = 16 << 20
+const ublockExport = "ublock-settings.json"
+const ublockID = "uBlock0@raymondhill.net"
+const ublockManifestDescription = "Dotfiles Manager uBlock Origin settings"
 
 var addonExports = []struct {
 	name, title string
@@ -20,6 +24,7 @@ var addonExports = []struct {
 	{"sponsorblock-data.json", "SponsorBlock All Other Data", false},
 	{"dearrow-options.json", "DeArrow All Options", true},
 	{"dearrow-data.json", "DeArrow All Other Data", false},
+	{ublockExport, "uBlock Origin Back up to file", false},
 }
 
 type addonBackup struct {
@@ -74,6 +79,11 @@ func validateAddonBackup(b addonBackup) error {
 		if len(raw) > maxAddonExport || json.Unmarshal(raw, &obj) != nil || obj == nil {
 			return errors.New("expected a JSON object in each add-on export (maximum 16 MiB)")
 		}
+		if x.name == ublockExport {
+			if _, e := ublockManifest(raw); e != nil {
+				return e
+			}
+		}
 	}
 	for name := range b.Exports {
 		if !allowed[name] {
@@ -105,14 +115,92 @@ func readAddonExport(root, path string) ([]byte, error) {
 	return readPrivate(root, p)
 }
 
+// uBlock's supported managed-storage import accepts its original backup as
+// an adminSettings JSON string. Preserve the export for full manual restore,
+// since not every field (e.g. backup metadata) is applied by managed storage.
+func ublockManifest(raw []byte) ([]byte, error) {
+	var backup struct {
+		UserSettings        map[string]json.RawMessage `json:"userSettings"`
+		SelectedFilterLists []string                   `json:"selectedFilterLists"`
+		UserFilters         json.RawMessage            `json:"userFilters"`
+	}
+	if len(raw) > maxAddonExport || json.Unmarshal(raw, &backup) != nil ||
+		backup.UserSettings == nil || backup.SelectedFilterLists == nil {
+		return nil, errors.New("expected a uBlock Origin Settings backup from Back up to file")
+	}
+	data := map[string]any{"adminSettings": string(raw)}
+	// Recent uBlock backups store custom filters as an array, while the
+	// legacy adminSettings handler accepts a string. Its documented
+	// toOverwrite.filters property handles the newer array format.
+	if len(backup.UserFilters) != 0 {
+		var lines []string
+		if json.Unmarshal(backup.UserFilters, &lines) == nil && lines != nil {
+			data["toOverwrite"] = map[string][]string{"filters": lines}
+		} else {
+			var legacy string
+			if json.Unmarshal(backup.UserFilters, &legacy) != nil ||
+				bytes.Equal(bytes.TrimSpace(backup.UserFilters), []byte("null")) {
+				return nil, errors.New("invalid uBlock custom filter format")
+			}
+		}
+	}
+	return json.MarshalIndent(map[string]any{
+		"name":        ublockID,
+		"description": ublockManifestDescription,
+		"type":        "storage",
+		"data":        data,
+	}, "", "  ")
+}
+
+// Mozilla's documented per-user manifest location. Write only on explicit
+// restore, outside Git/Nix evaluation, and never replace unrelated policies.
+func installUblockManifest(root, home string, raw []byte) error {
+	manifest, e := ublockManifest(raw)
+	if e != nil {
+		return e
+	}
+	home, e = resolved(home)
+	if e != nil {
+		return e
+	}
+	path := filepath.Join(home, "Library", "Application Support", "Mozilla", "ManagedStorage", ublockID+".json")
+	safe, e := privatePath(root, path)
+	if e != nil || safe != path {
+		return errors.New("uBlock managed storage path must be private and not redirected")
+	}
+	old, e := os.ReadFile(path)
+	exists := e == nil
+	if e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	if exists {
+		if bytes.Equal(old, manifest) {
+			return nil
+		}
+		var prior struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Type        string `json:"type"`
+		}
+		if json.Unmarshal(old, &prior) != nil || prior.Name != ublockID ||
+			prior.Description != ublockManifestDescription || prior.Type != "storage" {
+			return errors.New("unrelated uBlock managed storage already exists; refusing to replace it")
+		}
+	}
+	return atomicWrite(path, manifest, old, exists)
+}
+
 func firefoxBackupAction(root, action string, c console) error {
+	if action != "firefox-backup" && action != "firefox-restore" {
+		return errors.New("unknown Firefox backup action")
+	}
 	dest, e := firefoxBackupPath(root)
 	if e != nil {
 		return e
 	}
 	if action == "firefox-backup" {
 		b := addonBackup{Version: 1, Exports: map[string][]byte{}}
-		fmt.Fprintln(c.out, "Export the two add-ons' options using Save to file, outside Git. Set each export to mode 600 (chmod 600). Do not paste private IDs into this terminal.")
+		fmt.Fprintln(c.out, "Export SponsorBlock and DeArrow options using Save to file, and optionally uBlock Origin using Settings → Back up to file, outside Git. Set each export to mode 600 (chmod 600). Do not paste private IDs into this terminal.")
 		for _, x := range addonExports {
 			suffix := " (Enter to skip)"
 			if x.required {
@@ -231,6 +319,20 @@ func firefoxBackupAction(root, action string, c console) error {
 		}
 	}
 	success = true
-	fmt.Fprintln(c.out, "Exports restored in:", out, "\nIn each Firefox add-on, choose Import/Export All Options or All Other Data → Load from file. Keep this folder private; erase the restored plaintext exports once imported. No browser profile or system activation performed.")
+	fmt.Fprintln(c.out, "Exports restored in:", out, "\nFor SponsorBlock and DeArrow, choose Import/Export All Options or All Other Data → Load from file. Keep this folder private; erase the restored plaintext exports once imported.")
+	if raw, ok := b.Exports[ublockExport]; ok {
+		fmt.Fprintln(c.out, "For a full manual uBlock Origin import, use Settings → Restore from file.")
+		if runtime.GOOS == "darwin" && c.confirm("Apply uBlock Origin managed settings automatically on Firefox restart? This replaces saved filters/rules at startup until the managed manifest is removed; it may affect other Mozilla browsers. Existing unrelated manifests will not be replaced.") {
+			home, e := os.UserHomeDir()
+			if e != nil {
+				return e
+			}
+			if e = installUblockManifest(root, home, raw); e != nil {
+				return e
+			}
+			fmt.Fprintln(c.out, "uBlock Origin managed settings installed. Restart Firefox to apply. To stop reapplying them, remove the owner-only uBlock0@raymondhill.net.json manifest under ~/Library/Application Support/Mozilla/ManagedStorage after verifying the settings.")
+		}
+	}
+	fmt.Fprintln(c.out, "No system activation performed.")
 	return nil
 }
