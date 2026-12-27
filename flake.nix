@@ -35,10 +35,6 @@
       url = "github:macos-fuse-t/homebrew-cask";
       flake = false;
     };
-    brew-tap-mlx-serve = {
-      url = "github:ddalcu/mlx-serve";
-      flake = false;
-    };
     brew-tap-rar = {
       url = "github:ustinka/homebrew-rar";
       flake = false;
@@ -107,7 +103,6 @@
       brew-tap-pvetui,
       brew-tap-snip,
       brew-tap-fuse-t,
-      brew-tap-mlx-serve,
       brew-tap-rar,
       brew-tap-flux-markdown,
       brew-tap-setapp,
@@ -180,7 +175,6 @@
             "devnullvoid/homebrew-pvetui" = brew-tap-pvetui;
             "edouard-claude/homebrew-tap" = brew-tap-snip;
             "macos-fuse-t/homebrew-cask" = brew-tap-fuse-t;
-            "ddalcu/homebrew-mlx-serve" = brew-tap-mlx-serve;
             "ustinka/homebrew-rar" = brew-tap-rar;
             "xykong/homebrew-tap" = brew-tap-flux-markdown;
             "maximlevey/homebrew-tap" = brew-tap-setapp;

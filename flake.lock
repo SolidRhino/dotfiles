@@ -81,22 +81,6 @@
         "type": "github"
       }
     },
-    "brew-tap-mlx-serve": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1798226467,
-        "narHash": "sha256-OjV53y/OvcRP8U9n2nPIGCjA+q/rWWUH155y9tasz0U=",
-        "owner": "ddalcu",
-        "repo": "mlx-serve",
-        "rev": "d7e0d8a7c3e60659a2b76f1bb2e5eef08d163748",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ddalcu",
-        "repo": "mlx-serve",
-        "type": "github"
-      }
-    },
     "brew-tap-pvetui": {
       "flake": false,
       "locked": {
@@ -479,7 +463,6 @@
         "brew-tap-core": "brew-tap-core",
         "brew-tap-flux-markdown": "brew-tap-flux-markdown",
         "brew-tap-fuse-t": "brew-tap-fuse-t",
-        "brew-tap-mlx-serve": "brew-tap-mlx-serve",
         "brew-tap-pvetui": "brew-tap-pvetui",
         "brew-tap-rar": "brew-tap-rar",
         "brew-tap-setapp": "brew-tap-setapp",
