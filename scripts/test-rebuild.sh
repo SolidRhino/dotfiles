@@ -36,11 +36,13 @@ nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
   upgrade = c.homebrew.onActivation.upgrade;
   taps = builtins.attrNames c.nix-homebrew.taps;
   brewfileTaps = map (t: t.name) c.homebrew.taps;
-}' | jq -e --arg user "$(jq -er .username "$source_path/identity.json")" '
+}' | jq -e --arg user "$(jq -er .username "$source_path/identity.json")" \
+  --argjson tapCount "$(jq -e '[.nodes[.root].inputs | keys[] | select(startswith("brew-tap-"))] | length' "$source_path/flake.lock")" '
   .enable and .autoMigrate and (.mutableTaps | not) and .armPrefix and
   (.enableRosetta | not) and (.intelPrefix | not) and
   (.user == $user) and (.cleanup == "zap") and (.autoUpdate | not) and .upgrade and
-  (.taps | length == 9) and (.brewfileTaps | length == 9) and
+  (.taps | length == $tapCount) and (.brewfileTaps | length == $tapCount) and
+  (.taps | index("homebrew/homebrew-core") != null and index("homebrew/homebrew-cask") != null) and
   ((.taps | map(sub("/homebrew-"; "/")) | sort) == (.brewfileTaps | sort))' >/dev/null
 nix eval --no-update-lock-file --raw "$cfg.system.activationScripts.homebrew.text" > "$state/homebrew-activation"
 # The upstream module prepends its setup script before nix-darwin's bundle call.
