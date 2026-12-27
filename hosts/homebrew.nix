@@ -28,6 +28,14 @@ let
   brewBin = "${prefix}/bin/brew";
 in
 {
+  assertions = [
+    {
+      assertion =
+        !(lib.any (name: builtins.match "(.*\/)?firefox(@.*)?" name != null) identity.homebrew.casks);
+      message = "Firefox is managed by Home Manager; remove the Firefox cask from personal configuration before activation (never zap the profile).";
+    }
+  ];
+
   nix-homebrew = {
     enable = true;
     user = username;
@@ -49,6 +57,14 @@ in
     checks.text = lib.mkBefore ''
       ${checkPrefix} ${prefixArg} >/dev/null
       ${prepareTaps} preview ${prefixArg} >/dev/null
+      # Homebrew zap would delete Firefox profile data. Require a deliberate
+      # non-zap migration before switching to the Nix-managed app.
+      for cask in ${prefixArg}/Caskroom/firefox ${prefixArg}/Caskroom/firefox@*; do
+        if [ -d "$cask" ]; then
+          echo "Firefox cask found; migrate it without zap before activating Nix Firefox." >&2
+          exit 1
+        fi
+      done
     '';
 
     activationScripts = {

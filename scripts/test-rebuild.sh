@@ -27,6 +27,29 @@ cmp "$state/setapp-expected" "$state/setapp-bundle"
 nix eval --no-update-lock-file --raw "$cfg.home-manager.users.$username.home.file.\".config/vscode/nix4vscode-extensions.json\".text" > "$state/vscode.json"
 jq -e '(.extensions | length > 0) and (.extensions | map(.id) | unique | length) == (.extensions | length) and any(.extensions[]; .id == "ms-dotnettools.csdevkit")' "$state/vscode.json" >/dev/null
 python3 -B scripts/test-vscode.py
+# Test the Firefox module against the actual pinned Betterfox ESR source,
+# including negative cases without installing or evaluating another browser.
+nix eval --no-update-lock-file --impure --json --expr '
+  let
+    f = builtins.getFlake (toString ./.);
+    lib = f.inputs.nixpkgs.lib;
+    compatible = version:
+      let m = import ./home/modules/firefox.nix {
+        firefox-darwin.overlay = _: _: { firefox-esr-bin = { inherit version; }; };
+        betterfox = f.inputs.betterfox;
+      } { inherit lib; pkgs = {}; config = {}; };
+      in (builtins.head m.assertions).assertion;
+    package = (f.inputs.firefox-darwin.overlay {} f.inputs.nixpkgs.legacyPackages.aarch64-darwin).firefox-esr-bin;
+    major = lib.versions.major package.version;
+  in {
+    current = compatible package.version;
+    patch = compatible "${major}.99.1esr";
+    mismatched = compatible "0.0.1esr";
+    notEsr = compatible "${major}.0.1";
+  }' | jq -e '.current and .patch and (.mismatched | not) and (.notEsr | not)' >/dev/null
+nix eval --no-update-lock-file --json "$cfg.home-manager.users.$username.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" | jq -e '.DisableAppUpdate and .EnterprisePoliciesEnabled and (.ExtensionSettings | length == 2)' >/dev/null
+echo "Firefox ESR match, patch updates, mismatch rejection and policies verified"
+bash scripts/test-firefox-review.sh
 nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
   inherit (c.nix-homebrew) enable user autoMigrate enableRosetta mutableTaps;
   armPrefix = c.nix-homebrew.prefixes."/opt/homebrew".enable;

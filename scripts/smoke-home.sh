@@ -36,6 +36,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   test -f "$manifest"
   python3 scripts/vscode-sync.py check "$(cat "$manifest")"
   echo "Pinned VS Code archives, IDs, versions and dependencies OK"
+  bash scripts/smoke-firefox.sh "$generation"
 fi
 
 # Load the actual generated fragments. No real tmux state or server is touched.

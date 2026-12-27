@@ -19,6 +19,8 @@ GROUPS = {
         "brew-tap-setapp",
         "brew-tap-flux-markdown",
         "nix4vscode",
+        "firefox-darwin",
+        "betterfox",
     ),
     "omp": ("omp-nix",),
     "claude": ("claude-code-nix",),
