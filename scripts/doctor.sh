@@ -33,8 +33,8 @@ if [[ "$(uname -s)" == Darwin ]]; then
       if [[ ! -x /opt/homebrew/bin/setapp-cli ]]; then warn "Setapp CLI will be installed on switch"; fi
     else warn "Setapp: $(jq -r .reason <<<"$setapp_plan")"; fi
   else bad "Setapp preview unavailable"; fi
+  vscode_cfg="$ref#darwinConfigurations.$(jq -er .hostname "$identity").config.home-manager.users.$(jq -er .username "$identity")"
   if command -v python3 >/dev/null &&
-    vscode_cfg="$ref#darwinConfigurations.$(jq -er .hostname "$identity").config.home-manager.users.$(jq -er .username "$identity")" &&
     vscode_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$vscode_cfg.home.file.\".config/vscode/nix4vscode-extensions.json\".text") &&
     vscode_status=$(python3 scripts/vscode-sync.py doctor "$vscode_manifest" --user "$(jq -er .username "$identity")" --cli /opt/homebrew/bin/code); then
     expected=$(jq -er '.editor.expected' <<<"$vscode_status")
@@ -52,6 +52,21 @@ if [[ "$(uname -s)" == Darwin ]]; then
       )
     fi
   else bad "VS Code doctor preview unavailable"; fi
+  if firefox_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$vscode_cfg.home.file.\".config/dotfiles/firefox.json\".text") &&
+    jq -e '.esrMajor != null and .esrMajor == .betterfoxMajor' <<<"$firefox_manifest" >/dev/null; then
+    expected=$(jq -er .version <<<"$firefox_manifest")
+    installed="$HOME/Applications/Home Manager Apps/Firefox.app/Contents/Info.plist"
+    [[ -f "$installed" ]] || installed="$HOME/.nix-profile/Applications/Firefox.app/Contents/Info.plist"
+    actual=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$installed" 2>/dev/null || true)
+    if [[ -z "$actual" ]]; then warn "Firefox ESR not installed yet (expected $expected)"
+    elif [[ "$actual" != "${expected%esr}" ]]; then warn "Firefox ESR version differs: installed $actual; pinned $expected"
+    else
+      user_js="$HOME/Library/Application Support/Firefox/Profiles/default/user.js"
+      if [[ -f "$user_js" ]] && grep -Eq "version: $(jq -er .esrMajor <<<"$firefox_manifest")(\.[0-9]+)? ESR" "$user_js"; then
+        ok "Firefox ESR $actual and Betterfox target the same major"
+      else warn "Firefox ESR present; managed Betterfox profile not yet active"; fi
+    fi
+  else bad "Firefox ESR and Betterfox compatibility check failed"; fi
   if [[ -x /run/current-system/sw/bin/fish ]]; then fish=/run/current-system/sw/bin/fish; else fish=$(command -v fish || true); warn "Managed system Fish not installed"; fi
   if [[ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then ok "1Password SSH agent socket present"; else warn "1Password SSH agent socket absent"; fi
   if [[ "$(scutil --get LocalHostName 2>/dev/null || true)" == "$(jq -er .hostname "$identity")" ]]; then ok "Configured Mac hostname"; else warn "Mac hostname differs from personal configuration"; fi

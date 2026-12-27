@@ -80,6 +80,16 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Mozilla's signed macOS binary, with the matching ESR user.js pinned separately.
+    firefox-darwin = {
+      url = "github:bandithedoge/nixpkgs-firefox-darwin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    betterfox = {
+      url = "github:yokoffing/Betterfox/esr153";
+      flake = false;
+    };
+
     # Claude Code as Anthropic's prebuilt native binary (Bun single-file
     # executable), refreshed hourly by that flake's own CI. nixpkgs ships
     # claude-code too, but its updates trail Anthropic's release channel by
@@ -109,6 +119,8 @@
       omp-nix,
       nixvim,
       nix4vscode,
+      firefox-darwin,
+      betterfox,
       claude-code-nix,
       ...
     }:
@@ -208,6 +220,7 @@
               users.${username}.imports = [
                 ./home/default.nix
                 (import ./home/modules/vscode.nix { inherit nix4vscode brew-tap-cask; })
+                (import ./home/modules/firefox.nix { inherit firefox-darwin betterfox; })
               ];
             };
           }

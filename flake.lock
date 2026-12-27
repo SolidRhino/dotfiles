@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "betterfox": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788808680,
+        "narHash": "sha256-6o8A5okNWS2FG0eFFXjiIqGxF/qpm3vK4lDDpuavfoI=",
+        "owner": "yokoffing",
+        "repo": "Betterfox",
+        "rev": "792b9c07a47835f73fc201af58394b9e8b69ba65",
+        "type": "github"
+      },
+      "original": {
+        "owner": "yokoffing",
+        "ref": "esr153",
+        "repo": "Betterfox",
+        "type": "github"
+      }
+    },
     "brew-src": {
       "flake": false,
       "locked": {
@@ -163,6 +180,26 @@
       "original": {
         "owner": "sadjow",
         "repo": "claude-code-nix",
+        "type": "github"
+      }
+    },
+    "firefox-darwin": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798343199,
+        "narHash": "sha256-sG9hYOzSRjvEerSMYkT7qvCMCetwytk15UfqjHp4m3k=",
+        "owner": "bandithedoge",
+        "repo": "nixpkgs-firefox-darwin",
+        "rev": "a9a7cdf7ef2d661af9f1ebaf83557388a115b6cc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bandithedoge",
+        "repo": "nixpkgs-firefox-darwin",
         "type": "github"
       }
     },
@@ -459,6 +496,7 @@
     },
     "root": {
       "inputs": {
+        "betterfox": "betterfox",
         "brew-tap-cask": "brew-tap-cask",
         "brew-tap-core": "brew-tap-core",
         "brew-tap-flux-markdown": "brew-tap-flux-markdown",
@@ -468,6 +506,7 @@
         "brew-tap-setapp": "brew-tap-setapp",
         "brew-tap-snip": "brew-tap-snip",
         "claude-code-nix": "claude-code-nix",
+        "firefox-darwin": "firefox-darwin",
         "home-manager": "home-manager",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",

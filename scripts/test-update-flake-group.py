@@ -30,6 +30,8 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(set(groups.selected("all", actual)), set(groups.root_inputs(actual)))
         self.assertEqual(groups.selected("omp", actual), ("omp-nix",))
         self.assertIn("nix4vscode", groups.selected("brew", actual))
+        self.assertIn("firefox-darwin", groups.selected("brew", actual))
+        self.assertIn("betterfox", groups.selected("brew", actual))
 
     def test_future_root_requires_explicit_group(self):
         before = lock()
