@@ -367,6 +367,33 @@ func TestPersonalSchemaVersion(t *testing.T) {
 	}
 }
 
+func TestFirefoxConsent(t *testing.T) {
+	root := testRepo(t)
+	var obj map[string]any
+	if e := json.Unmarshal(fixture(t, root), &obj); e != nil {
+		t.Fatal(e)
+	}
+	for _, value := range []any{true, false} {
+		obj["firefox"] = map[string]any{"skipTermsOfUse": value}
+		raw, _ := json.Marshal(obj)
+		if _, e := validatePersonal(root, raw, false); e != nil {
+			t.Fatal(e)
+		}
+	}
+	delete(obj, "firefox")
+	raw, _ := json.Marshal(obj)
+	if _, e := validatePersonal(root, raw, false); e != nil {
+		t.Fatal(e)
+	}
+	for _, invalid := range []any{nil, true, map[string]any{}, map[string]any{"skipTermsOfUse": "true"}, map[string]any{"skipTermsOfUse": 1}, map[string]any{"skipTermsOfUse": true, "unexpected": true}} {
+		obj["firefox"] = invalid
+		raw, _ := json.Marshal(obj)
+		if _, e := validatePersonal(root, raw, false); e == nil {
+			t.Fatal("invalid Firefox consent accepted")
+		}
+	}
+}
+
 func makeKey(t *testing.T, root, path string) []string {
 	t.Helper()
 	args := []string{"-o", path}

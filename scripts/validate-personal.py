@@ -23,7 +23,12 @@ try:
     data.setdefault("schemaVersion", 1)
     require(type(data["schemaVersion"]) is int and data["schemaVersion"] == 1,
             "unsupported schemaVersion (expected integer 1)")
-    require(set(data) == {"schemaVersion", "profile", "username", "hostname", "git", "sshHosts", "homebrew"}, "unexpected or missing fields")
+    required = {"schemaVersion", "profile", "username", "hostname", "git", "sshHosts", "homebrew"}
+    require(required <= set(data) <= required | {"firefox"}, "unexpected or missing fields")
+    if "firefox" in data:
+        firefox = data["firefox"]
+        require(isinstance(firefox, dict) and set(firefox) == {"skipTermsOfUse"}
+                and type(firefox["skipTermsOfUse"]) is bool, "Firefox skipTermsOfUse must be an explicit boolean")
     require(data["profile"] == "personal", "set profile to personal; the example is not activatable")
     require(data["username"] == sys.argv[3] and data["username"] != "dotfiles-ci", "username must match the current user")
     require(isinstance(data["hostname"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", data["hostname"]) and data["hostname"] != "dotfiles-ci", "invalid real hostname")

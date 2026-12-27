@@ -19,6 +19,21 @@ agent="$generation/LaunchAgents/org.nix-community.home.firefox-profile-env.plist
 test "$(/usr/libexec/PlistBuddy -c 'Print :RunAtLoad' "$agent")" = true
 /usr/libexec/PlistBuddy -c 'Print :ProgramArguments' "$agent" | grep -q 'launchctl.*setenv.*MOZ_LEGACY_PROFILES.*1'
 grep -q 'MOZ_LEGACY_PROFILES="1"' "$generation/home-path/etc/profile.d/hm-session-vars.sh"
+# Inspect the actual plist Home Manager imports, not the live user's defaults.
+policies=$(grep -oE '/nix/store/[a-z0-9]+-org\.mozilla\.firefox\.plist\.plist' "$generation/activate" | sort -u)
+/usr/bin/plutil -lint "$policies"
+for key in DisableTelemetry DisableFirefoxStudies UserMessaging:SkipOnboarding; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = true
+done
+for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashReports.unsubmittedCheck.enabled browser.tabs.crashReporting.sendReport; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Value" "$policies")" = false
+  test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Status" "$policies")" = locked
+done
+test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
+case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
+  true|false) ;;
+  *) exit 1 ;;
+esac
 # Verify actual Home Manager activation order, without executing activation.
 check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
 collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)

@@ -2,6 +2,7 @@
 {
   pkgs,
   lib,
+  identity,
   ...
 }:
 let
@@ -40,6 +41,26 @@ in
     configPath = "Library/Application Support/Firefox";
     policies = {
       DisableAppUpdate = true; # Nix owns browser updates.
+      DisableTelemetry = true;
+      DisableFirefoxStudies = true;
+      OverrideFirstRunPage = "";
+      UserMessaging.SkipOnboarding = true;
+      # Accepting Terms of Use is a personal decision, never the public default.
+      SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
+      Preferences = {
+        "browser.crashReports.unsubmittedCheck.autoSubmit2" = {
+          Value = false;
+          Status = "locked";
+        };
+        "browser.crashReports.unsubmittedCheck.enabled" = {
+          Value = false;
+          Status = "locked";
+        };
+        "browser.tabs.crashReporting.sendReport" = {
+          Value = false;
+          Status = "locked";
+        };
+      };
       # Declare the extension IDs but let Firefox select signed compatible
       # versions and apply extension security updates independently.
       ExtensionSettings = {

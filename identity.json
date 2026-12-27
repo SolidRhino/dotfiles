@@ -11,6 +11,9 @@
   "sshHosts": {
     "example": "example"
   },
+  "firefox": {
+    "skipTermsOfUse": false
+  },
   "homebrew": {
     "casks": [
       "1password",
