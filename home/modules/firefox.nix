@@ -2,6 +2,7 @@
 {
   pkgs,
   lib,
+  identity,
   ...
 }:
 let
@@ -40,18 +41,65 @@ in
     configPath = "Library/Application Support/Firefox";
     policies = {
       DisableAppUpdate = true; # Nix owns browser updates.
-      # Declare the extension IDs but let Firefox select signed compatible
-      # versions and apply extension security updates independently.
-      ExtensionSettings = {
-        "uBlock0@raymondhill.net" = {
-          installation_mode = "normal_installed";
-          install_url = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi";
+      DisableTelemetry = true;
+      DisableFirefoxStudies = true;
+      OverrideFirstRunPage = "";
+      UserMessaging.SkipOnboarding = true;
+      # Accepting Terms of Use is a personal decision, never the public default.
+      SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
+      Preferences = {
+        "browser.crashReports.unsubmittedCheck.autoSubmit2" = {
+          Value = false;
+          Status = "locked";
         };
-        "{d634138d-c276-4fc8-924b-40a0ea21d284}" = {
-          installation_mode = "normal_installed";
-          install_url = "https://addons.mozilla.org/firefox/downloads/latest/1password-x-password-manager/latest.xpi";
+        "browser.crashReports.unsubmittedCheck.enabled" = {
+          Value = false;
+          Status = "locked";
+        };
+        "browser.tabs.crashReporting.sendReport" = {
+          Value = false;
+          Status = "locked";
         };
       };
+      # Public, portable preferences only. Use Firefox's enterprise policy
+      # directly instead of importing private browser extension databases.
+      # Current uBO stock defaults plus LibreWolf's documented privacy lists
+      # and the Dutch regional list. Do not overwrite personal custom rules,
+      # trusted sites, or extension identifiers.
+      "3rdparty".Extensions."uBlock0@raymondhill.net".toOverwrite.filterLists = [
+        "user-filters"
+        "ublock-filters"
+        "ublock-badware"
+        "ublock-privacy"
+        "ublock-unbreak"
+        "ublock-quick-fixes"
+        "easylist"
+        "easyprivacy"
+        "urlhaus-1"
+        "plowe-0"
+        "adguard-spyware-url"
+        "curben-phishing"
+        "NLD-0"
+        "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/LegitimateURLShortener.txt"
+      ];
+      # Declare the extension IDs but let Firefox select signed compatible
+      # versions and apply extension security updates independently.
+      ExtensionSettings =
+        lib.mapAttrs
+          (_: slug: {
+            installation_mode = "normal_installed";
+            install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
+          })
+          {
+            "uBlock0@raymondhill.net" = "ublock-origin";
+            "{d634138d-c276-4fc8-924b-40a0ea21d284}" = "1password-x-password-manager";
+            "ATBC@EasonWong" = "adaptive-tab-bar-colour";
+            "sponsorBlocker@ajay.app" = "sponsorblock";
+            "gdpr@cavi.au.dk" = "consent-o-matic";
+            "deArrow@ajay.app" = "dearrow";
+            "browser-companion@refine.sh" = "refine-grammar-checker";
+            "{116f2aed-395e-42cd-8bf1-1b221519911d}" = "free-game-claime-steam-epic";
+          };
     };
     profiles.default = {
       id = 0;
@@ -60,24 +108,44 @@ in
     };
   };
 
-  # Check the prior generation's actual links before Home Manager can back up
-  # or replace any file. The approval is independent of the generated manifest.
-  home.activation = {
-    checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-      ${checkProfile} "$HOME" "''${oldGenPath:-}"
-    '';
-    finishFirefoxMigration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      approval="$HOME/.config/dotfiles/firefox-profile-migration-approved"
-      if [ -f "$approval" ] && [ ! -L "$approval" ]; then
-        run rm -- "$approval"
-      fi
-    '';
+  # Mozilla's unwrapped signed binary otherwise tries to write install-specific
+  # mappings into Home Manager's immutable profiles.ini on first launch.
+  # Shell launches and Finder/Dock launches need the same profile mode.
+  launchd.agents.firefox-profile-env = {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "/bin/launchctl"
+        "setenv"
+        "MOZ_LEGACY_PROFILES"
+        "1"
+      ];
+      RunAtLoad = true;
+    };
   };
 
-  # Read-only diagnostics use this generated manifest rather than guessing the
-  # installed version from Homebrew or launching a browser session.
-  home.file.".config/dotfiles/firefox.json".text = builtins.toJSON {
-    inherit (firefox) version;
-    inherit esrMajor betterfoxMajor;
+  home = {
+    sessionVariables.MOZ_LEGACY_PROFILES = "1";
+
+    # Check the prior generation's actual links before Home Manager can back up
+    # or replace any file. The approval is independent of the generated manifest.
+    activation = {
+      checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+        ${checkProfile} "$HOME" "''${oldGenPath:-}"
+      '';
+      finishFirefoxMigration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        approval="$HOME/.config/dotfiles/firefox-profile-migration-approved"
+        if [ -f "$approval" ] && [ ! -L "$approval" ]; then
+          run rm -- "$approval"
+        fi
+      '';
+    };
+
+    # Read-only diagnostics use this generated manifest rather than guessing the
+    # installed version from Homebrew or launching a browser session.
+    file.".config/dotfiles/firefox.json".text = builtins.toJSON {
+      inherit (firefox) version;
+      inherit esrMajor betterfoxMajor;
+    };
   };
 }

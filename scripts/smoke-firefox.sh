@@ -12,6 +12,52 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Con
 /usr/bin/codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[subject.OU] = "43AQ936H96"' "$app"
 grep -Eq "version: $major(\.[0-9]+)? ESR" "$user_js"
 grep -q 'Default=1' "$generation/home-files/Library/Application Support/Firefox/profiles.ini"
+# The signed app is unwrapped, so both terminal and GUI launches must use
+# the legacy profile selector to avoid writes to the immutable registry.
+agent="$generation/LaunchAgents/org.nix-community.home.firefox-profile-env.plist"
+/usr/bin/plutil -lint "$agent"
+test "$(/usr/libexec/PlistBuddy -c 'Print :RunAtLoad' "$agent")" = true
+/usr/libexec/PlistBuddy -c 'Print :ProgramArguments' "$agent" | grep -q 'launchctl.*setenv.*MOZ_LEGACY_PROFILES.*1'
+grep -q 'MOZ_LEGACY_PROFILES="1"' "$generation/home-path/etc/profile.d/hm-session-vars.sh"
+# Inspect the actual plist Home Manager imports, not the live user's defaults.
+policies=$(grep -oE '/nix/store/[a-z0-9]+-org\.mozilla\.firefox\.plist\.plist' "$generation/activate" | sort -u)
+/usr/bin/plutil -lint "$policies"
+for key in DisableTelemetry DisableFirefoxStudies UserMessaging:SkipOnboarding; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = true
+done
+for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashReports.unsubmittedCheck.enabled browser.tabs.crashReporting.sendReport; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Value" "$policies")" = false
+  test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Status" "$policies")" = locked
+done
+test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
+case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
+  true|false) ;;
+  *) exit 1 ;;
+esac
+# All declared extensions use their stable AMO IDs and official signed update URLs.
+while read -r id slug; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:installation_mode" "$policies")" = normal_installed
+  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:install_url" "$policies")" = "https://addons.mozilla.org/firefox/downloads/latest/$slug/latest.xpi"
+done <<'EXTENSIONS'
+uBlock0@raymondhill.net ublock-origin
+{d634138d-c276-4fc8-924b-40a0ea21d284} 1password-x-password-manager
+ATBC@EasonWong adaptive-tab-bar-colour
+sponsorBlocker@ajay.app sponsorblock
+gdpr@cavi.au.dk consent-o-matic
+deArrow@ajay.app dearrow
+browser-companion@refine.sh refine-grammar-checker
+{116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
+EXTENSIONS
+# Only public filter subscriptions are managed; never lock private rules or IDs.
+# Parse the generated plist to ensure Firefox receives an array of strings.
+/usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  (."3rdparty".Extensions | keys == ["uBlock0@raymondhill.net"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite | keys == ["filterLists"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite.filterLists |
+    length == 14 and all(.[]; type == "string") and
+    index("user-filters") != null and index("NLD-0") != null and
+    index("curben-phishing") != null and index("adguard-spyware-url") != null)
+' >/dev/null
 # Verify actual Home Manager activation order, without executing activation.
 check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
 collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)

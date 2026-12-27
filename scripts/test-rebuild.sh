@@ -37,7 +37,7 @@ nix eval --no-update-lock-file --impure --json --expr '
       let m = import ./home/modules/firefox.nix {
         firefox-darwin.overlay = _: _: { firefox-esr-bin = { inherit version; }; };
         betterfox = f.inputs.betterfox;
-      } { inherit lib; pkgs = {}; config = {}; };
+      } { inherit lib; pkgs = {}; config = {}; identity = {}; };
       in (builtins.head m.assertions).assertion;
     package = (f.inputs.firefox-darwin.overlay {} f.inputs.nixpkgs.legacyPackages.aarch64-darwin).firefox-esr-bin;
     major = lib.versions.major package.version;
@@ -47,7 +47,7 @@ nix eval --no-update-lock-file --impure --json --expr '
     mismatched = compatible "0.0.1esr";
     notEsr = compatible "${major}.0.1";
   }' | jq -e '.current and .patch and (.mismatched | not) and (.notEsr | not)' >/dev/null
-nix eval --no-update-lock-file --json "$cfg.home-manager.users.$username.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" | jq -e '.DisableAppUpdate and .EnterprisePoliciesEnabled and (.ExtensionSettings | length == 2)' >/dev/null
+nix eval --no-update-lock-file --json "$cfg.home-manager.users.$username.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" | jq -e '.DisableAppUpdate and .EnterprisePoliciesEnabled and (.ExtensionSettings | length == 8) and .DisableTelemetry and .DisableFirefoxStudies and (.SkipTermsOfUse == false) and (."3rdparty".Extensions | keys == ["uBlock0@raymondhill.net"]) and (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite | keys == ["filterLists"]) and (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite.filterLists | length == 14 and index("NLD-0") != null and index("curben-phishing") != null and index("adguard-spyware-url") != null and index("user-filters") != null)' >/dev/null
 echo "Firefox ESR match, patch updates, mismatch rejection and policies verified"
 bash scripts/test-firefox-review.sh
 nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
