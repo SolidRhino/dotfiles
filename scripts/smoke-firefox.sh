@@ -34,6 +34,20 @@ case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
   true|false) ;;
   *) exit 1 ;;
 esac
+# All declared extensions use their stable AMO IDs and official signed update URLs.
+while read -r id slug; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:installation_mode" "$policies")" = normal_installed
+  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:install_url" "$policies")" = "https://addons.mozilla.org/firefox/downloads/latest/$slug/latest.xpi"
+done <<'EXTENSIONS'
+uBlock0@raymondhill.net ublock-origin
+{d634138d-c276-4fc8-924b-40a0ea21d284} 1password-x-password-manager
+ATBC@EasonWong adaptive-tab-bar-colour
+sponsorBlocker@ajay.app sponsorblock
+gdpr@cavi.au.dk consent-o-matic
+deArrow@ajay.app dearrow
+browser-companion@refine.sh refine-grammar-checker
+{116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
+EXTENSIONS
 # Verify actual Home Manager activation order, without executing activation.
 check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
 collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)

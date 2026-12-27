@@ -63,16 +63,22 @@ in
       };
       # Declare the extension IDs but let Firefox select signed compatible
       # versions and apply extension security updates independently.
-      ExtensionSettings = {
-        "uBlock0@raymondhill.net" = {
-          installation_mode = "normal_installed";
-          install_url = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi";
-        };
-        "{d634138d-c276-4fc8-924b-40a0ea21d284}" = {
-          installation_mode = "normal_installed";
-          install_url = "https://addons.mozilla.org/firefox/downloads/latest/1password-x-password-manager/latest.xpi";
-        };
-      };
+      ExtensionSettings =
+        lib.mapAttrs
+          (_: slug: {
+            installation_mode = "normal_installed";
+            install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
+          })
+          {
+            "uBlock0@raymondhill.net" = "ublock-origin";
+            "{d634138d-c276-4fc8-924b-40a0ea21d284}" = "1password-x-password-manager";
+            "ATBC@EasonWong" = "adaptive-tab-bar-colour";
+            "sponsorBlocker@ajay.app" = "sponsorblock";
+            "gdpr@cavi.au.dk" = "consent-o-matic";
+            "deArrow@ajay.app" = "dearrow";
+            "browser-companion@refine.sh" = "refine-grammar-checker";
+            "{116f2aed-395e-42cd-8bf1-1b221519911d}" = "free-game-claime-steam-epic";
+          };
     };
     profiles.default = {
       id = 0;
