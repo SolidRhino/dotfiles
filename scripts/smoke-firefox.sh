@@ -12,6 +12,13 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Con
 /usr/bin/codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[subject.OU] = "43AQ936H96"' "$app"
 grep -Eq "version: $major(\.[0-9]+)? ESR" "$user_js"
 grep -q 'Default=1' "$generation/home-files/Library/Application Support/Firefox/profiles.ini"
+# The signed app is unwrapped, so both terminal and GUI launches must use
+# the legacy profile selector to avoid writes to the immutable registry.
+agent="$generation/LaunchAgents/org.nix-community.home.firefox-profile-env.plist"
+/usr/bin/plutil -lint "$agent"
+test "$(/usr/libexec/PlistBuddy -c 'Print :RunAtLoad' "$agent")" = true
+/usr/libexec/PlistBuddy -c 'Print :ProgramArguments' "$agent" | grep -q 'launchctl.*setenv.*MOZ_LEGACY_PROFILES.*1'
+grep -q 'MOZ_LEGACY_PROFILES="1"' "$generation/home-path/etc/profile.d/hm-session-vars.sh"
 # Verify actual Home Manager activation order, without executing activation.
 check_line=$(grep -n -m1 'Activating.*"checkFirefoxProfile"' "$generation/activate" | cut -d: -f1)
 collision_line=$(grep -n -m1 'Activating.*"checkLinkTargets"' "$generation/activate" | cut -d: -f1)

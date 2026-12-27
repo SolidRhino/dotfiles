@@ -75,6 +75,9 @@ if [[ "$(uname -s)" == Darwin ]]; then
       user_js="$HOME/Library/Application Support/Firefox/Profiles/default/user.js"
       if [[ -f "$user_js" ]] && grep -Eq "version: $(jq -er .esrMajor <<<"$firefox_manifest")(\.[0-9]+)? ESR" "$user_js"; then
         ok "Firefox ESR $actual and Betterfox target the same major"
+        if [[ "$(/bin/launchctl getenv MOZ_LEGACY_PROFILES 2>/dev/null || true)" == 1 ]]; then
+          ok "Firefox GUI profile selection configured"
+        else warn "Firefox GUI profile selection missing; quit Firefox, run launchctl setenv MOZ_LEGACY_PROFILES 1, then reopen"; fi
       else warn "Firefox ESR present; managed Betterfox profile not yet active"; fi
     fi
   else bad "Firefox ESR and Betterfox compatibility check failed"; fi

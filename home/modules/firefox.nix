@@ -60,24 +60,44 @@ in
     };
   };
 
-  # Check the prior generation's actual links before Home Manager can back up
-  # or replace any file. The approval is independent of the generated manifest.
-  home.activation = {
-    checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-      ${checkProfile} "$HOME" "''${oldGenPath:-}"
-    '';
-    finishFirefoxMigration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      approval="$HOME/.config/dotfiles/firefox-profile-migration-approved"
-      if [ -f "$approval" ] && [ ! -L "$approval" ]; then
-        run rm -- "$approval"
-      fi
-    '';
+  # Mozilla's unwrapped signed binary otherwise tries to write install-specific
+  # mappings into Home Manager's immutable profiles.ini on first launch.
+  # Shell launches and Finder/Dock launches need the same profile mode.
+  launchd.agents.firefox-profile-env = {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "/bin/launchctl"
+        "setenv"
+        "MOZ_LEGACY_PROFILES"
+        "1"
+      ];
+      RunAtLoad = true;
+    };
   };
 
-  # Read-only diagnostics use this generated manifest rather than guessing the
-  # installed version from Homebrew or launching a browser session.
-  home.file.".config/dotfiles/firefox.json".text = builtins.toJSON {
-    inherit (firefox) version;
-    inherit esrMajor betterfoxMajor;
+  home = {
+    sessionVariables.MOZ_LEGACY_PROFILES = "1";
+
+    # Check the prior generation's actual links before Home Manager can back up
+    # or replace any file. The approval is independent of the generated manifest.
+    activation = {
+      checkFirefoxProfile = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+        ${checkProfile} "$HOME" "''${oldGenPath:-}"
+      '';
+      finishFirefoxMigration = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        approval="$HOME/.config/dotfiles/firefox-profile-migration-approved"
+        if [ -f "$approval" ] && [ ! -L "$approval" ]; then
+          run rm -- "$approval"
+        fi
+      '';
+    };
+
+    # Read-only diagnostics use this generated manifest rather than guessing the
+    # installed version from Homebrew or launching a browser session.
+    file.".config/dotfiles/firefox.json".text = builtins.toJSON {
+      inherit (firefox) version;
+      inherit esrMajor betterfoxMajor;
+    };
   };
 }
