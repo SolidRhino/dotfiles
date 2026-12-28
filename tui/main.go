@@ -45,8 +45,8 @@ var sections = []section{
 		{"Sync from upstream", "Existing guarded fast-forward", "sync", true},
 		{"Build", "Build only, without activating", "build", false},
 		{"Preview changes", "Preview the locked build and Homebrew / Setapp / VS Code changes", "diff", false},
-		{"Activate local configuration", "Existing just switch and its safety confirmations", "switch", true},
-		{"Diagnostics", "Existing read-only doctor", "doctor", false},
+		{"Activate local configuration", "Previewed activation with safety confirmations", "switch", true},
+		{"Diagnostics", "Read-only diagnostics", "doctor", false},
 		{"Locked inputs", "Review pinned versions", "inputs", false},
 		{"Update inputs", "Refresh local lockfile; does not push", "update", true},
 		{"Collect garbage", "Delete old generations, keeping five", "clean", true},
@@ -294,6 +294,9 @@ func allowed(action string) bool {
 	}
 	return false
 }
+
+var errNotCheckoutRoot = errors.New("launch from the root of a dotfiles Git checkout")
+
 func findRepo(raw string) (string, error) {
 	root, err := filepath.Abs(raw)
 	if err != nil {
@@ -307,7 +310,7 @@ func findRepo(raw string) (string, error) {
 	cmd.Dir = root
 	got, err := cmd.Output()
 	if err != nil || strings.TrimSpace(string(got)) != root {
-		return "", errors.New("launch from the root of a dotfiles Git checkout")
+		return "", errNotCheckoutRoot
 	}
 	for _, name := range []string{"justfile", "flake.nix", "identity.json", "scripts/validate-personal.py"} {
 		if _, err = os.Stat(filepath.Join(root, name)); err != nil {
@@ -316,28 +319,105 @@ func findRepo(raw string) (string, error) {
 	}
 	return root, nil
 }
+
+type commandOptions struct {
+	repo, action, backup string
+	menu, help           bool
+}
+
+func usage(out io.Writer) {
+	fmt.Fprintln(out, "Usage: dotfiles [--repo PATH] [COMMAND] [--backup LABEL]")
+	fmt.Fprintln(out, "       With no command, open the interactive manager (or use tui).")
+	for _, section := range sections {
+		fmt.Fprintln(out, "\n"+section.title+":")
+		for _, action := range section.entries {
+			fmt.Fprintf(out, "  %-17s %s\n", action.action, action.detail)
+		}
+	}
+	fmt.Fprintln(out, "\nAdditional commands: fmt, lint, eval, eval-nixos, backup, shell")
+}
+
+func parseCommand(args []string, out io.Writer) (commandOptions, error) {
+	var opts commandOptions
+	var legacy string
+	flags := flag.NewFlagSet("dotfiles", flag.ContinueOnError)
+	flags.SetOutput(out)
+	flags.Usage = func() { usage(out) }
+	flags.StringVar(&opts.repo, "repo", ".", "dotfiles checkout root")
+	flags.StringVar(&legacy, "action", "", "run one menu action and return")
+	flags.StringVar(&opts.backup, "backup", "", "backup label for verify or restore")
+	parse := func(args []string) error {
+		err := flags.Parse(args)
+		if errors.Is(err, flag.ErrHelp) {
+			opts.help = true
+			return nil
+		}
+		return err
+	}
+	if err := parse(args); err != nil || opts.help {
+		return opts, err
+	}
+	if flags.NArg() != 0 {
+		opts.action = flags.Arg(0)
+		// Subcommands can accept their options after the command too.
+		if err := parse(flags.Args()[1:]); err != nil || opts.help {
+			return opts, err
+		}
+		if flags.NArg() != 0 || legacy != "" {
+			return opts, errors.New("expected exactly one command")
+		}
+	} else if legacy != "" {
+		opts.action, opts.menu = legacy, true
+	}
+	if opts.action == "help" && !opts.menu {
+		usage(out)
+		opts.help = true
+		return opts, nil
+	}
+	if opts.action == "tui" && !opts.menu {
+		opts.action = ""
+	}
+	if opts.action != "" && !allowed(opts.action) && (opts.menu || !isSystemAction(opts.action)) {
+		return opts, errors.New("unknown command: " + opts.action)
+	}
+	if opts.backup != "" && opts.action != "verify" && opts.action != "restore" {
+		return opts, errors.New("--backup is only for verify and restore")
+	}
+	return opts, nil
+}
+
 func main() {
-	repo := flag.String("repo", ".", "dotfiles checkout root")
-	action := flag.String("action", "", "run one action and return")
-	backup := flag.String("backup", "", "backup label for verify or restore")
-	flag.Parse()
-	root, err := findRepo(*repo)
+	opts, err := parseCommand(os.Args[1:], os.Stderr)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if opts.help {
+		return
+	}
+	root, err := findRepo(opts.repo)
+	if err != nil {
+		if opts.action == "sync" && errors.Is(err, errNotCheckoutRoot) {
+			fmt.Fprintln(os.Stderr, "sync: not a git checkout, evaluating the local tree")
+			return
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if *action != "" {
-		if !allowed(*action) {
-			fmt.Fprintln(os.Stderr, "Unknown action")
-			os.Exit(2)
-		}
+	if opts.action != "" {
 		c := console{bufio.NewReader(os.Stdin), os.Stdout}
-		err = runAction(root, *action, *backup, c)
+		err = runActionMode(root, opts.action, opts.backup, c, opts.menu)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 		}
-		_, _ = c.ask("\nPress Enter to return to the menu… ")
+		if opts.menu {
+			_, _ = c.ask("\nPress Enter to return to the menu… ")
+		}
 		if err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 {
+				os.Exit(exitErr.ExitCode())
+			}
 			os.Exit(1)
 		}
 		return

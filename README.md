@@ -45,21 +45,27 @@ Always review the preview before switching. macOS activates nix-darwin and Home 
 
 ## Dotfiles Manager
 
+Open the interactive manager from the checkout:
+
 ```sh
 just tui
 ```
 
-On a fresh machine, without `just` installed:
+The same Nix-packaged Go executable also offers direct commands. No separate installation is needed:
 
 ```sh
-nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui
+nix run --no-update-lock-file .#dotfiles -- doctor
+nix run --no-update-lock-file .#dotfiles -- inputs
+just -- dotfiles --help
 ```
 
-The Go TUI has three menus:
+Use `just tui` or `nix run --no-update-lock-file .#dotfiles` to open the three menus:
 
 - **Configuration:** view or edit your local identity and app inventory.
 - **Backup & Recovery:** generate or import an age key, encrypt, verify or restore a backup.
 - **System:** sync, check, build, preview, switch, diagnose and update.
+
+For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuilds and app reconciliation retain the tested shell/Python safety helpers, and `just doctor` and `just update` remain bootstrap commands if Nix or the lockfile is broken.
 
 Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. Starting the manager never activates the system or commits changes.
 
@@ -68,6 +74,7 @@ Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. St
 | Command | Purpose |
 | --- | --- |
 | `just tui` | Open Dotfiles Manager |
+| `just dotfiles <command>` | Run a manager command directly |
 | `just sync` | Safely fast-forward the checkout |
 | `just check` | Lint and evaluate supported configurations |
 | `just build` | Build without activating |
@@ -152,8 +159,10 @@ Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager
 
 ## Repository layout
 
-- [`flake.nix`](flake.nix) and `flake.lock`: pinned inputs and platforms.
+- [`flake.nix`](flake.nix), `flake.lock` and [`flake/`](flake/): pinned inputs, platforms and flake-parts outputs.
 - [`hosts/`](hosts/): macOS settings, Homebrew and Setapp.
 - [`home/modules/`](home/modules/): shared user configuration.
 - [`modules/nixos.nix`](modules/nixos.nix): reusable NixOS module.
-- [`scripts/`](scripts/), [`tui/`](tui/) and [`justfile`](justfile): system management and verification.
+- [`nix/`](nix/): packaged manager and shared Nix checks.
+- [`tui/`](tui/): the shared Go CLI and TUI.
+- [`scripts/`](scripts/) and [`justfile`](justfile): lifecycle safety helpers, tests and compatibility commands.
