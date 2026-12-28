@@ -77,8 +77,10 @@ jobs:
           git show HEAD:flake.lock > "$RUNNER_TEMP/before.lock"
           revs "$RUNNER_TEMP/before.lock" > "$RUNNER_TEMP/before.revs"
 
-          python3 -B tests/test-update-flake-group.py
-          selected=$(python3 -B scripts/update-flake-group.py inputs "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock")
+          # Use a tested manager built from the *before* lock. Verify the
+          # candidate with that exact executable, never its changed inputs.
+          manager=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths --print-build-logs .#dotfiles)
+          selected=$("$manager/bin/dotfiles" _lock-group inputs "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock")
           mapfile -t inputs <<< "$selected"
           echo "Updating $UPDATE_GROUP: ${inputs[*]}"
           if [[ "$UPDATE_GROUP" == all ]]; then
@@ -87,7 +89,7 @@ jobs:
             nix flake update "${inputs[@]}"
           fi
           # Refuse to publish accidental changes to inputs outside the group.
-          python3 -B scripts/update-flake-group.py verify "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock" flake.lock
+          "$manager/bin/dotfiles" _lock-group verify "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock" flake.lock
 
           if git diff --quiet flake.lock; then
             echo "changed=false" >> "$GITHUB_OUTPUT"

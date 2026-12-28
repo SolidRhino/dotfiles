@@ -180,7 +180,7 @@ printf 'a\n' > "$state/fixture/flake.lock"
 first=$(nix store add-path "$state/fixture")
 printf 'b\n' > "$state/fixture/flake.lock"
 second=$(nix store add-path "$state/fixture")
-export MOCK_FIRST="$first" MOCK_SOURCE="$first" MOCK_BREW="$state/brew" MOCK_LOG="$state/log"
+export MOCK_FIRST="$first" MOCK_SOURCE="$first" MOCK_BREW="$state/brew" MOCK_LOG="$state/log" MOCK_MANAGER="$script"
 export MOCK_BREW_MODE=removals
 # Fake an already managed prefix; no real installation is touched.
 touch "$state/brew/.managed_by_nix_darwin"
@@ -206,6 +206,13 @@ case "$1" in
     esac ;;
   run)
     case " $* " in
+      *" _validate-personal "*)
+        [[ "$*" == *".#dotfiles"* ]]
+        shift
+        while [[ "$1" != -- ]]; do shift; done
+        shift
+        echo "validate-personal" >> "$MOCK_LOG"
+        exec "$MOCK_MANAGER" "$@" ;;
       *" _setapp "*|*" _vscode "*)
         [[ "$*" == *"path:$MOCK_SOURCE#dotfiles"* ]]
         shift
@@ -263,10 +270,21 @@ export PATH="$state/bin:$PATH"
 # The real Go entry point validates the checkout root and uses its bootstrap
 # helper to materialize the fake source; provide only public fixture files.
 mkdir -p "$state/repo/scripts"
-cp "$repo"/scripts/{personal-source.sh,validate-personal.py} "$state/repo/scripts/"
+cp "$repo/scripts/personal-source.sh" "$state/repo/scripts/"
 cp "$repo"/{flake.nix,justfile,identity.json} "$state/repo/"
 cd "$state/repo"
 git init -q
+# Refuse tracked private files (and a hardlinked alias outside the checkout)
+# before even invoking the Nix-built validator, which snapshots the public tree.
+cp "$state/personal.json" "$state/repo/tracked-personal.json"
+chmod 600 "$state/repo/tracked-personal.json"
+git add tracked-personal.json
+ln "$state/repo/tracked-personal.json" "$state/hardlinked.json"
+if DOTFILES_PERSONAL_FILE="$state/repo/tracked-personal.json" "$script" diff; then echo 'Tracked personal file accepted' >&2; exit 1; fi
+if DOTFILES_PERSONAL_FILE="$state/hardlinked.json" "$script" diff; then echo 'Hardlinked tracked personal file accepted' >&2; exit 1; fi
+if [[ -f "$MOCK_LOG" ]] && grep -q '^validate-personal' "$MOCK_LOG"; then echo 'Nix validation ran before private path guard' >&2; exit 1; fi
+rm "$state/hardlinked.json"
+git rm -f tracked-personal.json
 # Missing/fixture personal data must not invoke even the mocked activation.
 if DOTFILES_PERSONAL_FILE="$state/missing.json" "$script" diff; then echo 'Missing personal configuration accepted' >&2; exit 1; fi
 cp "$state/personal.json" "$state/fixture-invalid.json"

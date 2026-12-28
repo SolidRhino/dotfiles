@@ -65,7 +65,7 @@ Use `just tui` or `nix run --no-update-lock-file .#dotfiles` to open the three m
 - **Backup & Recovery:** generate or import an age key, encrypt, verify or restore a backup.
 - **System:** sync, check, build, preview, switch, diagnose and update.
 
-For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuild, Setapp and VS Code reconciliation, and Firefox profile diagnostics live in the Go manager. The rebuild still uses the exact locked source for every app operation. Homebrew activation, private source bootstrap, and other small Nix/system helpers remain separate; `just doctor` and `just update` still work as bootstrap commands if Nix or the lockfile is broken.
+For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuild, Setapp and VS Code reconciliation, and Firefox profile diagnostics live in the Go manager. The rebuild still uses the exact locked source for every app operation. The same Go validator handles private configuration and encrypted recovery, and the same manager checks lock-update scopes. Homebrew activation, private source bootstrap, and other small Nix/system helpers remain separate; `just doctor` and `just update` still work as bootstrap commands if Nix or the lockfile is broken.
 
 Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. Starting the manager never activates the system or commits changes.
 
@@ -113,7 +113,7 @@ For SponsorBlock and DeArrow, use each extension's **Import/Export All Options â
 | Mac App Store | `homebrew.masApps` in local JSON |
 | Setapp | `homebrew.setappApps` in local JSON |
 | VS Code extensions and settings | [`home/modules/vscode.nix`](home/modules/vscode.nix) |
-| Homebrew taps | [`flake.nix`](flake.nix), `flake.lock` and [`scripts/update-flake-group.py`](scripts/update-flake-group.py) |
+| Homebrew taps | [`flake.nix`](flake.nix), `flake.lock` and [`tui/internal/lockgroups/`](tui/internal/lockgroups/) |
 
 - Homebrew taps are immutable and pinned (`mutableTaps = false`). A clean existing Apple Silicon installation can be adopted; the old mutable tap directory is retained in a backup. No Intel prefix is installed. Third-party packages use package-level trust.
 - Setapp requires a signed-in account. The [Setapp CLI](https://github.com/maximlevey/setapp-cli) installs missing apps before removing undeclared ones; an empty declared list means remove all. No standalone apps are replaced.

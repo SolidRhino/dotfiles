@@ -454,13 +454,7 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	if e := os.MkdirAll(filepath.Join(root, "scripts"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	validator, e := os.ReadFile(filepath.Join(source, "scripts", "validate-personal.py"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e = os.WriteFile(filepath.Join(root, "scripts", "validate-personal.py"), validator, 0600); e != nil {
-		t.Fatal(e)
-	}
+	var e error
 	key := filepath.Join(dir, "key")
 	makeKey(t, root, key)
 	t.Setenv("SOPS_AGE_KEY_FILE", key)

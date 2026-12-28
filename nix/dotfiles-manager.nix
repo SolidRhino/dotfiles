@@ -5,10 +5,7 @@ pkgs.buildGoModule {
   # Exclude identity.json: a materialized host flake may contain private identity.
   src = pkgs.lib.fileset.toSource {
     root = ../.;
-    fileset = pkgs.lib.fileset.unions [
-      ../tui
-      ../scripts/validate-personal.py
-    ];
+    fileset = ../tui;
   };
   modRoot = "tui";
   # Go validation tests expect identity.json one directory above modRoot.
@@ -49,7 +46,6 @@ pkgs.buildGoModule {
     [
       age
       sops
-      python3
       git
       jq
       just
@@ -73,7 +69,6 @@ pkgs.buildGoModule {
           [
             age
             sops
-            python3
             git
             jq
             just
