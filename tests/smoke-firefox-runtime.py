@@ -86,6 +86,29 @@ const done = arguments[arguments.length - 1];
     ...events.filter(e => prefixes.includes(e.prefix)).map(e => String(e.arguments[0])),
     ...Object.values(PolicyFailures.getAll()).flat().map(String),
   ])];
+  const { CustomizableUI } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs");
+  const { ExtensionCommon } = ChromeUtils.importESModule("resource://gre/modules/ExtensionCommon.sys.mjs");
+  const pinIds = ["{d634138d-c276-4fc8-924b-40a0ea21d284}", "uBlock0@raymondhill.net",
+    "{116f2aed-395e-42cd-8bf1-1b221519911d}"];
+  const pinWidgets = pinIds.map(id => ExtensionCommon.makeWidgetId(id) + "-browser-action");
+  const nav = CustomizableUI.getWidgetIdsInArea(CustomizableUI.AREA_NAVBAR);
+  const navbarExtensions = nav.filter(id => id.endsWith("-browser-action"));
+  const newTabPrefs = {
+    showSearch: true,
+    "feeds.topsites": false,
+    showSponsoredTopSites: false,
+    "feeds.section.highlights": false,
+    "feeds.section.topstories": false,
+    showSponsored: false,
+    showWeather: false,
+    "widgets.weather.enabled": false,
+    "widgets.enabled": false,
+  };
+  const newTabLayout = Object.entries(newTabPrefs).every(([suffix, value]) => {
+    const name = "browser.newtabpage.activity-stream." + suffix;
+    return Services.prefs.prefIsLocked(name) && Services.prefs.getBoolPref(name) === value;
+  });
+  const pinnedAddons = await Promise.all(pinIds.map(id => AddonManager.getAddonByID(id)));
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   const accountButton = win?.document.getElementById("fxa-toolbar-menu-button");
   return {
@@ -104,6 +127,9 @@ const done = arguments[arguments.length - 1];
       !Services.prefs.getBoolPref("identity.fxaccounts.enabled"),
     accountHidden: win?.document.documentElement.getAttribute("fxadisabled") === "true" &&
       (!accountButton || win.getComputedStyle(accountButton).display === "none"),
+    newTabLayout,
+    toolbarOrder: JSON.stringify(navbarExtensions) === JSON.stringify(pinWidgets),
+    pinnedAddonsActive: pinnedAddons.every(addon => !!addon?.isActive),
     translationExclusionsLocked:
       Services.prefs.prefIsLocked("browser.translations.neverTranslateLanguages") &&
       Services.prefs.getStringPref("browser.translations.neverTranslateLanguages") === "nl,en",
@@ -157,16 +183,18 @@ def run_browser(app, profile, port, log, expected):
                 require(not result["errors"], f"Enterprise policy errors: {result['errors']}")
                 require(result["telemetryLocked"] and result["relayLocked"], "Expected locked preferences not enforced")
                 require(result["accountsLocked"], "Mozilla account policy is not locked")
+                require(result["newTabLayout"], "Firefox Home layout policy is not enforced")
                 require(result["translationExclusionsLocked"] and result["excludedLanguages"],
                         "English/Dutch translation exclusions are not enforced")
                 require(result["understoodLanguages"], "Firefox does not recognize English and Dutch as understood")
                 if (result["search"] == result["privateSearch"] == "Startpage.com"
                         and result["requested"][:2] == ["nl", "en-US"]
-                        and result["langpack"] and result["accountHidden"]):
+                        and result["langpack"] and result["accountHidden"]
+                        and result["toolbarOrder"] and result["pinnedAddonsActive"]):
                     client.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
                     require(proc.wait(timeout=20) == 0, "Firefox did not shut down cleanly")
                     return result
-                require(time.monotonic() < deadline, f"Search/locale policy did not settle: {result}")
+                require(time.monotonic() < deadline, f"Search/locale/account/toolbar policy did not settle: {result}")
                 time.sleep(3)
         finally:
             if client:
