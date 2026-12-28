@@ -19,9 +19,10 @@ GROUPS = {
         "brew-tap-setapp",
         "brew-tap-flux-markdown",
         "nix4vscode",
-        "firefox-darwin",
-        "betterfox",
     ),
+    # Browser security updates must not wait for unrelated Homebrew inputs.
+    # Keep both sources together; the Firefox module asserts matching ESR majors.
+    "firefox": ("firefox-darwin", "betterfox"),
     "omp": ("omp-nix",),
     "claude": ("claude-code-nix",),
 }

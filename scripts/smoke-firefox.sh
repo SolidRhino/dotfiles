@@ -25,14 +25,14 @@ policies=$(grep -oE '/nix/store/[a-z0-9]+-org\.mozilla\.firefox\.plist\.plist' "
 for key in DisableTelemetry DisableFirefoxStudies UserMessaging:SkipOnboarding; do
   test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = true
 done
-for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashReports.unsubmittedCheck.enabled browser.tabs.crashReporting.sendReport; do
+for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashReports.unsubmittedCheck.enabled browser.tabs.crashReporting.sendReport browser.urlbar.suggest.recentsearches browser.urlbar.suggest.engines; do
   test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Value" "$policies")" = false
   test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Status" "$policies")" = locked
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Value' "$policies")" = disabled
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Status' "$policies")" = locked
 test "$(/usr/libexec/PlistBuddy -c 'Print :DisplayBookmarksToolbar' "$policies")" = never
-for key in AutofillAddressEnabled AutofillCreditCardEnabled; do
+for key in AutofillAddressEnabled AutofillCreditCardEnabled PasswordManagerEnabled; do
   test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = false
 done
 test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
@@ -53,7 +53,19 @@ gdpr@cavi.au.dk consent-o-matic
 deArrow@ajay.app dearrow
 browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
+nl-NL@dictionaries.addons.mozilla.org woordenboek-nederlands
 EXTENSIONS
+# Validate every declared AMO XPI and its actual release hash, identity,
+# compatibility and signing metadata without installing it. Firefox itself
+# enforces the cryptographic signature when the add-on is installed.
+python3 -B scripts/check-firefox-addons.py "$version" "$policies"
+# Mozilla's optimized omni.ja ZIP produces an unzip warning; verify the
+# bundled English dictionary entries independently of the Dutch add-on.
+archive_entries=$(/usr/bin/unzip -Z1 "$app/Contents/Resources/omni.ja" 2>/dev/null || true)
+grep -Fxq 'dictionaries/en-US.aff' <<<"$archive_entries"
+grep -Fxq 'dictionaries/en-US.dic' <<<"$archive_entries"
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:spellchecker.dictionary:Value' "$policies")" = nl,en-US
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:layout.spellcheckDefault:Value' "$policies")" = 1
 # Home Manager obtains the Dutch language pack for the exact ESR build.
 test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:0' "$policies")" = nl
 test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:1' "$policies")" = en-US

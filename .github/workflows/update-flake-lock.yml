@@ -1,10 +1,11 @@
 name: update-flake-lock
 
 on:
-  # Stagger the four independent update groups to preserve one lockfile and
-  # the previous maximum of four scheduled native validation runs per day.
+  # Stagger independent update groups; keep one lockfile and only run the
+  # native validation matrix when the selected group's lock actually changes.
   schedule:
     - cron: "17 0 * * *" # foundation
+    - cron: "17 3 * * *" # Firefox ESR + Betterfox
     - cron: "17 6 * * *" # Homebrew + VS Code
     - cron: "17 12 * * *" # OMP
     - cron: "17 18 * * *" # Claude Code
@@ -17,6 +18,7 @@ on:
         default: all
         options:
           - foundation
+          - firefox
           - brew
           - omp
           - claude
@@ -30,6 +32,7 @@ env:
   UPDATE_GROUP: >-
     ${{ github.event_name == 'workflow_dispatch' && inputs.group
       || github.event.schedule == '17 0 * * *' && 'foundation'
+      || github.event.schedule == '17 3 * * *' && 'firefox'
       || github.event.schedule == '17 6 * * *' && 'brew'
       || github.event.schedule == '17 12 * * *' && 'omp'
       || github.event.schedule == '17 18 * * *' && 'claude'
@@ -178,7 +181,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "⬆️ chore(flake): update $UPDATE_GROUP inputs" -m "$BODY"
-          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
 
           # A concurrent main update means the exact tested commit can no longer
           # be fast-forwarded. Never rebase or merge it onto an untested tree.
@@ -209,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$UPDATE_GROUP" in
-            foundation|brew|omp|claude|all) ;;
+            foundation|firefox|brew|omp|claude|all) ;;
             *) echo "::error::Unknown update group: $UPDATE_GROUP"; exit 1 ;;
           esac
           label="flake-lock-$UPDATE_GROUP"
@@ -224,8 +227,8 @@ jobs:
                 [.labels[].name] as $labels |
                 (.title == "flake.lock update did not publish" and
                   ($labels | all(startswith("flake-lock-") | not))) as $legacy |
-                (any($labels[]; IN("flake-lock-foundation", "flake-lock-brew",
-                    "flake-lock-omp", "flake-lock-claude", "flake-lock-all"))) as $known |
+                (any($labels[]; IN("flake-lock-foundation", "flake-lock-firefox",
+                    "flake-lock-brew", "flake-lock-omp", "flake-lock-claude", "flake-lock-all"))) as $known |
                 select(
                   ($group == "all" and $scope == "resolved" and ($legacy or $known)) or
                   ($group == "all" and $legacy) or

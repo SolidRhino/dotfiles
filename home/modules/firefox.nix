@@ -73,6 +73,7 @@ in
       # 1Password handles these instead of Firefox's native autofill.
       AutofillAddressEnabled = false;
       AutofillCreditCardEnabled = false;
+      PasswordManagerEnabled = false;
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
@@ -81,6 +82,25 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
+        # Keep spelling available in both languages; Firefox can select a
+        # dictionary based on the site's language or the user's choice.
+        "spellchecker.dictionary" = {
+          Value = "nl,en-US";
+          Status = "user";
+        };
+        "layout.spellcheckDefault" = {
+          Value = 1;
+          Status = "user";
+          Type = "number";
+        };
+        "browser.urlbar.suggest.recentsearches" = {
+          Value = false;
+          Status = "locked";
+        };
+        "browser.urlbar.suggest.engines" = {
+          Value = false;
+          Status = "locked";
+        };
         # Disable Firefox Relay integration and prevent enabling it in the UI.
         "signon.firefoxRelay.feature" = {
           Value = "disabled";
@@ -129,6 +149,8 @@ in
             install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
           })
           {
+            # English (US) is bundled by Mozilla; OpenTaal supplies Dutch.
+            "nl-NL@dictionaries.addons.mozilla.org" = "woordenboek-nederlands";
             "uBlock0@raymondhill.net" = "ublock-origin";
             "{d634138d-c276-4fc8-924b-40a0ea21d284}" = "1password-x-password-manager";
             "ATBC@EasonWong" = "adaptive-tab-bar-colour";
