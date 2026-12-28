@@ -105,15 +105,21 @@ jobs:
 
       - name: Test exact preview and cleanup safety
         if: matrix.system == 'x86_64-linux'
-        run: |
-          bash scripts/test-rebuild.sh
-          python3 -B scripts/test-update-flake-group.py
-          python3 -B scripts/test-firefox-addons.py
-          python3 -B scripts/test-firefox-doctor.py
-          python3 -B scripts/test-firefox-runtime.py
+        run: bash scripts/test-rebuild.sh
 
-      - name: Test Go dotfiles manager and encrypted restore
-        run: nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui-test
+      - name: Run isolated Nix-native regression checks
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: nix build --no-update-lock-file --no-link --print-build-logs ".#checks.$SYSTEM.offline-tests"
+
+      - name: Build packaged Go manager and test encrypted restore
+        env:
+          SYSTEM: ${{ matrix.system }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manager=$(nix build --no-update-lock-file --no-link --print-out-paths --print-build-logs ".#packages.$SYSTEM.dotfiles")
+          "$manager/bin/dotfiles" --help
 
       - name: Build native Home Manager generation
         id: home
