@@ -6,8 +6,8 @@
 
 {
   imports = [
-    ./homebrew.nix
-    ./setapp.nix
+    ../modules/darwin/homebrew.nix
+    ../modules/darwin/setapp.nix
   ];
 
   nixpkgs.hostPlatform = "aarch64-darwin";
