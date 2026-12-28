@@ -6,7 +6,7 @@ trap 'rm -rf "$state"' EXIT
 home="$state/home"
 profile="$home/Library/Application Support/Firefox"
 marker="$home/.config/dotfiles/firefox-profile-migration-approved"
-check() { bash "$repo/scripts/check-firefox-profile.sh" "$home" "${1:-}"; }
+check() { bash "$repo/nix/activation/check-firefox-profile.sh" "$home" "${1:-}"; }
 mkdir -p "$profile/Profiles/default" "${marker%/*}"
 check # Fresh install.
 printf 'unmanaged user preference\n' > "$profile/Profiles/default/user.js"
@@ -38,14 +38,14 @@ echo 'Firefox fresh install, explicit migration approval and previous-generation
 # Exercise the real read-only doctor entry point with malformed identity through
 # a fixture: it must report errors and reach later sections without Nix eval.
 fixture="$state/doctor"
-mkdir -p "$fixture/scripts" "$fixture/bin" "$fixture/source" "$fixture/home"
+mkdir -p "$fixture/scripts" "$fixture/nix/activation" "$fixture/bin" "$fixture/source" "$fixture/home"
 cp "$repo/scripts/doctor.sh" "$fixture/scripts/"
 printf '{malformed' > "$fixture/source/identity.json"
 cat > "$fixture/scripts/personal-source.sh" <<'STUB'
 printf '%s\n' "$DOCTOR_SOURCE"
 STUB
-printf 'echo fresh\n' > "$fixture/scripts/check-homebrew-prefix.sh"
-printf 'exit 0\n' > "$fixture/scripts/prepare-homebrew-taps.sh"
+printf 'echo fresh\n' > "$fixture/nix/activation/check-homebrew-prefix.sh"
+printf 'exit 0\n' > "$fixture/nix/activation/prepare-homebrew-taps.sh"
 cat > "$fixture/bin/nix" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$1" == --version ]]; then echo 'nix test'; else echo 'unexpected Nix eval' >> "$DOCTOR_EVALS"; exit 1; fi

@@ -31,7 +31,7 @@ fmt:
 
 # Fail on unformatted files, anti-patterns and dead code; writes nothing
 lint:
-    bash scripts/check-public-fixture.sh
+    bash tests/check-public-fixture.sh
     nix fmt --no-update-lock-file -- --ci
     nix run --no-update-lock-file --inputs-from . nixpkgs#just -- --fmt --check --unstable
     nix run --no-update-lock-file --inputs-from . nixpkgs#statix -- check .

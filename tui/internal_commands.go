@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/SolidRhino/dotfiles/tui/internal/firefoxaddons"
 	"github.com/SolidRhino/dotfiles/tui/internal/firefoxdoctor"
 	"github.com/SolidRhino/dotfiles/tui/internal/lockgroups"
 	"github.com/SolidRhino/dotfiles/tui/internal/personal"
@@ -23,6 +24,8 @@ func internalCommand(args []string, in io.Reader, out, stderr io.Writer) (bool, 
 		return true, setapp.Run(args[1:], in, out, stderr)
 	case "_vscode":
 		return true, vscode.Run(args[1:], in, out, stderr)
+	case "_firefox-addons":
+		return true, firefoxaddons.Run(args[1:], in, out, stderr)
 	case "_firefox-doctor":
 		return true, firefoxdoctor.Run(args[1:], in, out, stderr)
 	case "_validate-personal":

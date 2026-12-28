@@ -23,7 +23,7 @@ let
       null;
   compatible = esrMajor != null && esrMajor == betterfoxMajor;
   checkProfile = pkgs.writeShellScript "check-firefox-profile" (
-    builtins.readFile ../../scripts/check-firefox-profile.sh
+    builtins.readFile ../../nix/activation/check-firefox-profile.sh
   );
 in
 {

@@ -163,7 +163,7 @@ Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager
 - [`hosts/`](hosts/): macOS settings, Homebrew and Setapp.
 - [`home/modules/`](home/modules/): shared user configuration.
 - [`modules/nixos.nix`](modules/nixos.nix): reusable NixOS module.
-- [`nix/`](nix/): packaged manager and shared Nix checks.
+- [`nix/`](nix/): packaged manager and shared Nix checks. [`nix/activation/`](nix/activation/) contains independent Homebrew and Firefox activation guards.
 - [`tui/`](tui/): the shared Go CLI, TUI and tested internal management packages.
-- [`scripts/`](scripts/) and [`justfile`](justfile): lifecycle safety helpers and compatibility commands.
+- [`scripts/`](scripts/): two independent bootstrap helpers (doctor and personal source materialization). [`justfile`](justfile): familiar commands.
 - [`tests/`](tests/): isolated regression fixtures and native smoke tests.

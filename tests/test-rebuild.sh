@@ -111,10 +111,10 @@ PY_CHECK
 fixture="$state/tap-prefix"
 mkdir -p "$fixture/Library/Taps/local/homebrew-custom" "$fixture/Cellar"
 printf 'uncommitted local tap data\n' > "$fixture/Library/Taps/local/homebrew-custom/file"
-bash scripts/prepare-homebrew-taps.sh preview "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh preview "$fixture"
 test -f "$fixture/Library/Taps/local/homebrew-custom/file"
 test -z "$(find "$fixture/Library" -maxdepth 1 -name 'Taps.pre-nix-*' -print)"
-bash scripts/prepare-homebrew-taps.sh migrate "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh migrate "$fixture"
 test ! -e "$fixture/Library/Taps"
 backup_file=$(find "$fixture/Library" -path '*/Taps/local/homebrew-custom/file' -print)
 test "$(cat "$backup_file")" = "uncommitted local tap data"
@@ -123,13 +123,13 @@ test -d "$fixture/Cellar"
 mkdir -p "$state/immutable-taps"
 store_taps=$(nix store add-path "$state/immutable-taps")
 ln -s "$store_taps" "$fixture/Library/Taps"
-bash scripts/prepare-homebrew-taps.sh migrate "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh migrate "$fixture"
 test "$(readlink "$fixture/Library/Taps")" = "$store_taps"
 test -f "$backup_file"
 # Non-Nix symlinks are refused, not followed or modified.
 rm "$fixture/Library/Taps"
 ln -s "$state" "$fixture/Library/Taps"
-if bash scripts/prepare-homebrew-taps.sh preview "$fixture"; then echo 'External tap symlink unexpectedly accepted' >&2; exit 1; fi
+if bash nix/activation/prepare-homebrew-taps.sh preview "$fixture"; then echo 'External tap symlink unexpectedly accepted' >&2; exit 1; fi
 test "$(readlink "$fixture/Library/Taps")" = "$state"
 echo "Read-only tap preview, lossless migration backup and immutable link verified"
 
@@ -146,8 +146,8 @@ PY_CANONICAL
 jq 'del(.schemaVersion)' "$state/fixture/identity.json" > "$state/personal.json"
 chmod 600 "$state/personal.json"
 export DOTFILES_PERSONAL_FILE="$state/personal.json"
-mkdir -p "$state/fixture/scripts"
-cp scripts/check-homebrew-prefix.sh scripts/prepare-homebrew-taps.sh "$state/fixture/scripts/"
+mkdir -p "$state/fixture/scripts" "$state/fixture/nix/activation"
+cp nix/activation/check-homebrew-prefix.sh nix/activation/prepare-homebrew-taps.sh "$state/fixture/nix/activation/"
 # Stub only the application dispatch of the immutable manager. The real Go
 # helper suites were run when building the package above.
 cat > "$state/fixture/scripts/mock-setapp.py" <<'PY_FIXTURE'

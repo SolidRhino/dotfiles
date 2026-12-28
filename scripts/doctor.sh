@@ -37,14 +37,14 @@ if [[ "$(uname -s)" == Darwin ]]; then
   elif [[ -n "$configured_host" && -n "$configured_user" ]]; then
     warn "Packaged dotfiles manager unavailable; app diagnostics may be incomplete"
   fi
-  if layout=$(bash scripts/check-homebrew-prefix.sh /opt/homebrew); then
+  if layout=$(bash nix/activation/check-homebrew-prefix.sh /opt/homebrew); then
     case "$layout" in
       fresh) ok "Homebrew not installed; nix-homebrew will install on switch" ;;
       managed) ok "Nix-managed Homebrew present" ;;
       existing) ok "Official Homebrew ready for adoption" ;;
     esac
   else bad "Homebrew prefix needs manual review before activation"; fi
-  if ! bash scripts/prepare-homebrew-taps.sh preview /opt/homebrew; then bad "Homebrew taps need manual review"; fi
+  if ! bash nix/activation/prepare-homebrew-taps.sh preview /opt/homebrew; then bad "Homebrew taps need manual review"; fi
   if [[ -n "$configured_host" && -n "$configured_user" ]] && [[ -n "$manager_bin" ]] &&
     setapp_apps=$(nix eval --no-update-lock-file --no-write-lock-file --json "$ref#darwinConfigurations.$configured_host.config.homebrew.setappApps") &&
     setapp_plan=$("$manager_bin" _setapp plan "$setapp_apps" --user "$configured_user"); then
