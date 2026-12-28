@@ -129,6 +129,7 @@ const done = arguments[arguments.length - 1];
       (!accountButton || win.getComputedStyle(accountButton).display === "none"),
     newTabLayout,
     toolbarOrder: JSON.stringify(navbarExtensions) === JSON.stringify(pinWidgets),
+    noFlexibleSpaces: !nav.some(id => id.startsWith("customizableui-special-spring")),
     pinnedAddonsActive: pinnedAddons.every(addon => !!addon?.isActive),
     translationExclusionsLocked:
       Services.prefs.prefIsLocked("browser.translations.neverTranslateLanguages") &&
@@ -190,7 +191,8 @@ def run_browser(app, profile, port, log, expected):
                 if (result["search"] == result["privateSearch"] == "Startpage.com"
                         and result["requested"][:2] == ["nl", "en-US"]
                         and result["langpack"] and result["accountHidden"]
-                        and result["toolbarOrder"] and result["pinnedAddonsActive"]):
+                        and result["toolbarOrder"] and result["noFlexibleSpaces"]
+                        and result["pinnedAddonsActive"]):
                     client.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
                     require(proc.wait(timeout=20) == 0, "Firefox did not shut down cleanly")
                     return result
