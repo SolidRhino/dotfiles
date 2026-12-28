@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the signed ESR and real macOS policy reader on disposable CI only."""
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -159,6 +160,28 @@ def defaults(*args, **kwargs):
     return subprocess.run(["/usr/bin/defaults", *args], timeout=15, **kwargs)
 
 
+@contextmanager
+def temporary_policies(plist):
+    """Preserve the primary failure, even if a partial import needs cleanup."""
+    imported = False
+    try:
+        defaults("import", IMPORT_DOMAIN, str(plist), check=True)
+        imported = True
+        yield
+    except BaseException:
+        try:
+            # An unsuccessful import may have partially created the domain.
+            if imported or defaults("read", DOMAIN, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL).returncode == 0:
+                defaults("delete", DOMAIN, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Firefox policy cleanup also failed: {error}", file=sys.stderr)
+        raise
+    else:
+        # Cleanup failure must still fail an otherwise successful smoke test.
+        defaults("delete", DOMAIN, check=True)
+
+
 def main(generation):
     # CFPreferences is per macOS account, not per Firefox profile. Never run
     # this part locally or on a self-hosted runner, even with a temp HOME.
@@ -195,19 +218,17 @@ def main(generation):
         try:
             # Match Home Manager's real native user-domain import, but do not
             # activate the generation or modify the signed application bundle.
-            defaults("import", IMPORT_DOMAIN, str(plist), check=True)
-            result = run_browser(app, profile, port, log, expected)
-            if result["locale"] != "nl":
-                # A freshly installed language pack can require a clean restart.
+            with temporary_policies(plist):
                 result = run_browser(app, profile, port, log, expected)
-            require(result["locale"] == "nl", f"Dutch did not become the active locale: {result}")
+                if result["locale"] != "nl":
+                    # A freshly installed language pack can require a clean restart.
+                    result = run_browser(app, profile, port, log, expected)
+                require(result["locale"] == "nl", f"Dutch did not become the active locale: {result}")
             print("Firefox runtime: enterprise policies active without errors; Startpage.com default for normal and private search; Dutch locale active")
         except Exception:
             if log.exists():
                 print(log.read_text(errors="replace")[-16000:], file=sys.stderr)
             raise
-        finally:
-            defaults("delete", DOMAIN, check=True)
 
 
 if __name__ == "__main__":

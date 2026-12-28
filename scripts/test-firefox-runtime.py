@@ -3,6 +3,9 @@
 
 import importlib.util
 import json
+import io
+from contextlib import redirect_stderr
+import subprocess
 from pathlib import Path
 import socket
 import unittest
@@ -76,6 +79,59 @@ class HostedRunnerGuardTest(unittest.TestCase):
                 RUNTIME.main(Path("/nonexistent"))
             self.assertEqual(defaults.call_count, 1)
             native.assert_not_called()
+
+
+class TemporaryPoliciesTest(unittest.TestCase):
+    def setUp(self):
+        self.plist = Path("/fixture/policies.plist")
+        self.import_error = subprocess.CalledProcessError(1, ["defaults", "import"])
+        self.delete_error = subprocess.CalledProcessError(1, ["defaults", "delete"])
+
+    def test_import_failure_without_domain_preserves_error(self):
+        with mock.patch.object(RUNTIME, "defaults", side_effect=[
+                self.import_error, mock.Mock(returncode=1)]) as defaults:
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                with RUNTIME.temporary_policies(self.plist):
+                    self.fail("import failed, probe must not run")
+            self.assertIs(caught.exception, self.import_error)
+            self.assertEqual([call.args[0] for call in defaults.call_args_list], ["import", "read"])
+
+    def test_partial_import_cleanup_failure_preserves_import_error(self):
+        stderr = io.StringIO()
+        with mock.patch.object(RUNTIME, "defaults", side_effect=[
+                self.import_error, mock.Mock(returncode=0), self.delete_error]) as defaults, redirect_stderr(stderr):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                with RUNTIME.temporary_policies(self.plist):
+                    self.fail("import failed, probe must not run")
+            self.assertIs(caught.exception, self.import_error)
+            self.assertEqual([call.args[0] for call in defaults.call_args_list], ["import", "read", "delete"])
+        self.assertIn("policy cleanup also failed", stderr.getvalue())
+
+    def test_probe_failure_preserved_if_cleanup_fails(self):
+        error = RuntimeError("original browser error")
+        stderr = io.StringIO()
+        with mock.patch.object(RUNTIME, "defaults", side_effect=[
+                mock.Mock(returncode=0), self.delete_error]) as defaults, redirect_stderr(stderr):
+            with self.assertRaises(RuntimeError) as caught:
+                with RUNTIME.temporary_policies(self.plist):
+                    raise error
+            self.assertIs(caught.exception, error)
+            self.assertEqual([call.args[0] for call in defaults.call_args_list], ["import", "delete"])
+        self.assertIn("policy cleanup also failed", stderr.getvalue())
+
+    def test_successful_probe_requires_cleanup(self):
+        with mock.patch.object(RUNTIME, "defaults", side_effect=[
+                mock.Mock(returncode=0), self.delete_error]):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                with RUNTIME.temporary_policies(self.plist):
+                    pass
+            self.assertIs(caught.exception, self.delete_error)
+
+    def test_successful_import_and_cleanup(self):
+        with mock.patch.object(RUNTIME, "defaults", return_value=mock.Mock(returncode=0)) as defaults:
+            with RUNTIME.temporary_policies(self.plist):
+                pass
+            self.assertEqual([call.args[0] for call in defaults.call_args_list], ["import", "delete"])
 
 
 if __name__ == "__main__":
