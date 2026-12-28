@@ -161,7 +161,7 @@ func TestCheckRaceAndPlist(t *testing.T) {
 	lang.Languages = map[string]json.RawMessage{"nl": json.RawMessage(`{}`)}
 	pack := xpi(t, &lp, lang, true, nil)
 	sums := fmt.Appendf(nil, "%x %s", sha512.Sum512(pack), langpackPath)
-	policy := map[string]any{"ExtensionSettings": map[string]any{dutchID: map[string]any{"install_url": amo, "installation_mode": "normal_installed"}, langpackID: map[string]any{"install_url": base + "/" + langpackPath}}}
+	policy := map[string]any{"ExtensionSettings": map[string]any{"*": map[string]any{"installation_mode": "blocked"}, dutchID: map[string]any{"install_url": amo, "installation_mode": "normal_installed"}, langpackID: map[string]any{"install_url": base + "/" + langpackPath}}}
 	for _, format := range []int{plist.XMLFormat, plist.BinaryFormat} {
 		t.Run(fmt.Sprint(format), func(t *testing.T) {
 			data, err := plist.Marshal(policy, format)
@@ -197,6 +197,25 @@ func TestCheckRaceAndPlist(t *testing.T) {
 		})
 	}
 }
+func TestInvalidWildcard(t *testing.T) {
+	for _, wildcard := range []map[string]any{
+		{"installation_mode": "force_installed"},
+		{"installation_mode": "blocked", "install_url": "https://addons.mozilla.org/test"},
+	} {
+		policy := map[string]any{"ExtensionSettings": map[string]any{
+			"*": wildcard, dutchID: map[string]any{}, langpackID: map[string]any{},
+		}}
+		data, err := plist.Marshal(policy, plist.XMLFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectError(t, check(browser, data, io.Discard, func(string) ([]byte, error) {
+			t.Fatal("wildcard must not be downloaded")
+			return nil, nil
+		}), "unexpected wildcard")
+	}
+}
+
 func TestInvalidInput(t *testing.T) {
 	m, _ := fixture(testID)
 	bad := []byte("not a zip")

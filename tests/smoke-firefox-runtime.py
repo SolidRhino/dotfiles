@@ -67,6 +67,7 @@ const done = arguments[arguments.length - 1];
   // enterprise policy; the former Services.search singleton is absent.
   const { SearchService } = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
   const { TranslationsParent } = ChromeUtils.importESModule("resource://gre/actors/TranslationsParent.sys.mjs");
+  const { TranslationsFeature } = ChromeUtils.importESModule("chrome://global/content/translations/TranslationsFeature.sys.mjs");
   const { TranslationsUtils } = ChromeUtils.importESModule("chrome://global/content/translations/TranslationsUtils.mjs");
   const understood = [...TranslationsParent.getWebContentLanguages()];
   const excluded = ["nl", "nl-NL", "nl-BE", "en", "en-US", "en-GB"];
@@ -131,6 +132,19 @@ const done = arguments[arguments.length - 1];
     toolbarOrder: JSON.stringify(navbarExtensions) === JSON.stringify(pinWidgets),
     noFlexibleSpaces: !nav.some(id => id.startsWith("customizableui-special-spring")),
     pinnedAddonsActive: pinnedAddons.every(addon => !!addon?.isActive),
+    aiControlsLocked: Services.prefs.prefIsLocked("browser.ai.control.default") &&
+      Services.prefs.getStringPref("browser.ai.control.default") === "blocked" &&
+      Services.prefs.prefIsLocked("browser.ai.control.translations") &&
+      Services.prefs.getStringPref("browser.ai.control.translations") === "available" &&
+      Services.prefs.prefIsLocked("browser.translations.enable") &&
+      TranslationsFeature.isEnabled &&
+      Services.prefs.prefIsLocked("browser.ml.chat.enabled") &&
+      !Services.prefs.getBoolPref("browser.ml.chat.enabled"),
+    extensionAllowlist: Services.policies.getActivePolicies().ExtensionSettings?.["*"]?.installation_mode === "blocked" &&
+      !Services.policies.isAllowed("installTemporaryAddon") &&
+      ["{d634138d-c276-4fc8-924b-40a0ea21d284}", "uBlock0@raymondhill.net"].every(id =>
+        !Services.policies.isAllowed("disable-extension:" + id) &&
+        !Services.policies.isAllowed("uninstall-extension:" + id)),
     translationExclusionsLocked:
       Services.prefs.prefIsLocked("browser.translations.neverTranslateLanguages") &&
       Services.prefs.getStringPref("browser.translations.neverTranslateLanguages") === "nl,en",
@@ -184,6 +198,7 @@ def run_browser(app, profile, port, log, expected):
                 require(not result["errors"], f"Enterprise policy errors: {result['errors']}")
                 require(result["telemetryLocked"] and result["relayLocked"], "Expected locked preferences not enforced")
                 require(result["accountsLocked"], "Mozilla account policy is not locked")
+                require(result["aiControlsLocked"], "AI controls or local translation exception not enforced")
                 require(result["newTabLayout"], "Firefox Home layout policy is not enforced")
                 require(result["translationExclusionsLocked"] and result["excludedLanguages"],
                         "English/Dutch translation exclusions are not enforced")
@@ -192,11 +207,11 @@ def run_browser(app, profile, port, log, expected):
                         and result["requested"][:2] == ["nl", "en-US"]
                         and result["langpack"] and result["accountHidden"]
                         and result["toolbarOrder"] and result["noFlexibleSpaces"]
-                        and result["pinnedAddonsActive"]):
+                        and result["pinnedAddonsActive"] and result["extensionAllowlist"]):
                     client.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
                     require(proc.wait(timeout=20) == 0, "Firefox did not shut down cleanly")
                     return result
-                require(time.monotonic() < deadline, f"Search/locale/account/toolbar policy did not settle: {result}")
+                require(time.monotonic() < deadline, f"Search/locale/account/toolbar/extension policy did not settle: {result}")
                 time.sleep(3)
         finally:
             if client:

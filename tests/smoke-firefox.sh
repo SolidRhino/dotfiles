@@ -70,9 +70,21 @@ esac
 # Catch incompatible CustomizableUI state schema updates before applying a layout.
 cui_version=$(/usr/bin/unzip -p "$app/Contents/Resources/omni.ja" moz-src/browser/components/customizableui/CustomizableUI.sys.mjs 2>/dev/null || true)
 grep -Eq '^var kVersion = 24;' <<<"$cui_version"
+# Only the declared add-ons can be installed. Keep the local translation
+# exception explicit so Betterfox's AI default does not disable other languages.
+ /usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  .AIControls == {Default:{Value:"blocked",Locked:true},Translations:{Value:"available",Locked:true}} and
+  .ExtensionSettings["*"] == {installation_mode:"blocked"} and
+  ([.ExtensionSettings | to_entries[] | select(.value.installation_mode == "force_installed") | .key] | sort) ==
+    (["{d634138d-c276-4fc8-924b-40a0ea21d284}","uBlock0@raymondhill.net"] | sort)
+' >/dev/null
 # All declared extensions use their stable AMO IDs and official signed update URLs.
 while read -r id slug; do
-  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:installation_mode" "$policies")" = normal_installed
+  mode=normal_installed
+  case "$id" in
+    uBlock0@raymondhill.net|'{d634138d-c276-4fc8-924b-40a0ea21d284}') mode=force_installed ;;
+  esac
+  test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:installation_mode" "$policies")" = "$mode"
   test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:install_url" "$policies")" = "https://addons.mozilla.org/firefox/downloads/latest/$slug/latest.xpi"
 done <<'EXTENSIONS'
 uBlock0@raymondhill.net ublock-origin
