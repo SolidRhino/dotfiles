@@ -130,7 +130,13 @@ def inspect_preferences(profile, expected):
         if key not in checks:
             continue
         if key not in found:
-            report('WARN', f'{label} not recorded in prefs.js; policy may still apply')
+            if key == 'layout.spellcheckDefault' and checks[key] == 1:
+                # Firefox's built-in default is 1 (multi-line controls).
+                # A default-valued user preference may not be saved to prefs.js.
+                report('INFO', 'spellcheck setting not recorded in prefs.js; requested value matches '
+                       'Firefox default (not runtime status)')
+            else:
+                report('WARN', f'{label} not recorded in prefs.js; policy may still apply')
         elif found[key] == checks[key]:
             report('OK', f'{label} matches stored preferences')
         else:
@@ -199,7 +205,7 @@ def check(home, expected, policy_plist=None):
     report('OK', 'managed default profile selected in profiles.ini (not running profile)')
     inspect_preferences(profile, expected)
     inspect_addons(profile, expected)
-    report('WARN', 'live policy/add-on state requires about:policies and about:addons; Firefox was not launched')
+    report('INFO', 'live policy/add-on state not checked; see about:policies and about:addons')
 
 
 def main():
