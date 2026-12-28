@@ -31,6 +31,10 @@ for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashRepor
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Value' "$policies")" = disabled
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Status' "$policies")" = locked
+test "$(/usr/libexec/PlistBuddy -c 'Print :DisplayBookmarksToolbar' "$policies")" = never
+for key in AutofillAddressEnabled AutofillCreditCardEnabled; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = false
+done
 test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
 case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
   true|false) ;;

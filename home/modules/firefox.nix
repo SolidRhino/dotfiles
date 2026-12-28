@@ -69,6 +69,10 @@ in
           "Startpage"
         ];
       };
+      DisplayBookmarksToolbar = "never";
+      # 1Password handles these instead of Firefox's native autofill.
+      AutofillAddressEnabled = false;
+      AutofillCreditCardEnabled = false;
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
