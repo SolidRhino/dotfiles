@@ -48,6 +48,11 @@ deArrow@ajay.app dearrow
 browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
 EXTENSIONS
+# Home Manager obtains the Dutch language pack for the exact ESR build.
+test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:0' "$policies")" = nl
+test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:1' "$policies")" = en-US
+test "$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:langpack-nl@firefox.mozilla.org:installation_mode' "$policies")" = normal_installed
+test "$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:langpack-nl@firefox.mozilla.org:install_url' "$policies")" = "https://releases.mozilla.org/pub/firefox/releases/$version/linux-x86_64/xpi/nl.xpi"
 # Only public filter subscriptions are managed; never lock private rules or IDs.
 # Parse the generated plist to ensure Firefox receives an array of strings.
 /usr/bin/plutil -convert json -o - "$policies" | jq -e '

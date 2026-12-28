@@ -39,7 +39,13 @@ in
     package = firefox;
     # The unmodified Mozilla-signed app uses the normal Firefox data directory.
     configPath = "Library/Application Support/Firefox";
+    # Home Manager selects the signed language pack for this exact ESR release.
+    languagePacks = [ "nl" ];
     policies = {
+      RequestedLocales = [
+        "nl"
+        "en-US"
+      ];
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
