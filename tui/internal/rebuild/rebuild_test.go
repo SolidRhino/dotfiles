@@ -119,13 +119,13 @@ func (f *fixture) execute(c command) error {
 			}
 			fmt.Fprintln(c.out, f.source)
 			return nil
-		case reflect.DeepEqual(c.args, []string{f.source + "/scripts/check-homebrew-prefix.sh", brewFixture}):
+		case reflect.DeepEqual(c.args, []string{f.source + "/nix/activation/check-homebrew-prefix.sh", brewFixture}):
 			if err := f.tag("prefix"); err != nil {
 				return err
 			}
 			fmt.Fprintln(c.out, f.layout)
 			return nil
-		case reflect.DeepEqual(c.args, []string{f.source + "/scripts/prepare-homebrew-taps.sh", "preview", brewFixture}):
+		case reflect.DeepEqual(c.args, []string{f.source + "/nix/activation/prepare-homebrew-taps.sh", "preview", brewFixture}):
 			return f.tag("taps")
 		}
 		t.Fatalf("unexpected bash args %q", c.args)

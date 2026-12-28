@@ -2,6 +2,11 @@
 # Verify the official signed bundle and generated profile; no activation.
 set -euo pipefail
 generation=${1:?generation path required}
+manager=${2:-}
+if [[ -z "$manager" ]]; then
+  manager_path=$(nix build --no-update-lock-file --no-link --print-out-paths .#dotfiles)
+  manager="$manager_path/bin/dotfiles"
+fi
 app="$generation/home-path/Applications/Firefox.app"
 manifest="$generation/home-files/.config/dotfiles/firefox.json"
 user_js="$generation/home-files/Library/Application Support/Firefox/Profiles/default/user.js"
@@ -58,7 +63,7 @@ EXTENSIONS
 # Validate every declared AMO XPI and its actual release hash, identity,
 # compatibility and signing metadata without installing it. Firefox itself
 # enforces the cryptographic signature when the add-on is installed.
-python3 -B scripts/check-firefox-addons.py "$version" "$policies"
+"$manager" _firefox-addons "$version" "$policies"
 # Mozilla's optimized omni.ja ZIP produces an unzip warning; verify the
 # bundled English dictionary entries independently of the Dutch add-on.
 archive_entries=$(/usr/bin/unzip -Z1 "$app/Contents/Resources/omni.ja" 2>/dev/null || true)

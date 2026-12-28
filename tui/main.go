@@ -312,7 +312,7 @@ func findRepo(raw string) (string, error) {
 	if err != nil || strings.TrimSpace(string(got)) != root {
 		return "", errNotCheckoutRoot
 	}
-	for _, name := range []string{"justfile", "flake.nix", "identity.json", "scripts/validate-personal.py"} {
+	for _, name := range []string{"justfile", "flake.nix", "identity.json", "scripts/personal-source.sh"} {
 		if _, err = os.Stat(filepath.Join(root, name)); err != nil {
 			return "", errors.New("not a compatible dotfiles checkout")
 		}

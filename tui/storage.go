@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/SolidRhino/dotfiles/tui/internal/personal"
 )
 
 var (
@@ -364,38 +366,11 @@ func localIdentity(root string) (string, string, string, error) {
 	return strings.TrimSpace(string(u)), hostname, system, nil
 }
 func validatePersonal(root string, data []byte, rebind bool) ([]byte, error) {
-	user, host, system, e := localIdentity(root)
-	if e != nil {
-		return nil, e
+	user, host, system, err := localIdentity(root)
+	if err != nil {
+		return nil, err
 	}
-	if rebind {
-		var obj map[string]json.RawMessage
-		if e = json.Unmarshal(data, &obj); e != nil || obj == nil {
-			return nil, errors.New("invalid personal configuration")
-		}
-		obj["username"], _ = json.Marshal(user)
-		obj["hostname"], _ = json.Marshal(host)
-		data, e = json.Marshal(obj)
-		if e != nil {
-			return nil, e
-		}
-	}
-	tmp, e := os.MkdirTemp("", "dotfiles-validate-")
-	if e != nil {
-		return nil, e
-	}
-	defer os.RemoveAll(tmp)
-	if inside(root, tmp) {
-		return nil, errors.New("temporary directory must be outside the Git checkout")
-	}
-	path := filepath.Join(tmp, "personal.json")
-	if e = os.WriteFile(path, data, 0600); e != nil {
-		return nil, e
-	}
-	normal := filepath.Join(tmp, "normalized.json")
-	_, e = capture(root, "python3", nil, nil, filepath.Join(root, "scripts", "validate-personal.py"), path, root, user, system, normal)
-	if e != nil {
-		return nil, errors.New("personal configuration failed validation (check schemaVersion, profile, current user and hostname, public Git key, SSH aliases and app inventories)")
-	}
-	return os.ReadFile(normal)
+	// The same validator is used by the source bootstrap and encrypted
+	// recovery. No decrypted temporary file or external interpreter is needed.
+	return personal.Validate(data, user, host, system, rebind)
 }

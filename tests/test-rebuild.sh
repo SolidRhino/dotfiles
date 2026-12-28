@@ -111,10 +111,10 @@ PY_CHECK
 fixture="$state/tap-prefix"
 mkdir -p "$fixture/Library/Taps/local/homebrew-custom" "$fixture/Cellar"
 printf 'uncommitted local tap data\n' > "$fixture/Library/Taps/local/homebrew-custom/file"
-bash scripts/prepare-homebrew-taps.sh preview "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh preview "$fixture"
 test -f "$fixture/Library/Taps/local/homebrew-custom/file"
 test -z "$(find "$fixture/Library" -maxdepth 1 -name 'Taps.pre-nix-*' -print)"
-bash scripts/prepare-homebrew-taps.sh migrate "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh migrate "$fixture"
 test ! -e "$fixture/Library/Taps"
 backup_file=$(find "$fixture/Library" -path '*/Taps/local/homebrew-custom/file' -print)
 test "$(cat "$backup_file")" = "uncommitted local tap data"
@@ -123,13 +123,13 @@ test -d "$fixture/Cellar"
 mkdir -p "$state/immutable-taps"
 store_taps=$(nix store add-path "$state/immutable-taps")
 ln -s "$store_taps" "$fixture/Library/Taps"
-bash scripts/prepare-homebrew-taps.sh migrate "$fixture"
+bash nix/activation/prepare-homebrew-taps.sh migrate "$fixture"
 test "$(readlink "$fixture/Library/Taps")" = "$store_taps"
 test -f "$backup_file"
 # Non-Nix symlinks are refused, not followed or modified.
 rm "$fixture/Library/Taps"
 ln -s "$state" "$fixture/Library/Taps"
-if bash scripts/prepare-homebrew-taps.sh preview "$fixture"; then echo 'External tap symlink unexpectedly accepted' >&2; exit 1; fi
+if bash nix/activation/prepare-homebrew-taps.sh preview "$fixture"; then echo 'External tap symlink unexpectedly accepted' >&2; exit 1; fi
 test "$(readlink "$fixture/Library/Taps")" = "$state"
 echo "Read-only tap preview, lossless migration backup and immutable link verified"
 
@@ -146,8 +146,8 @@ PY_CANONICAL
 jq 'del(.schemaVersion)' "$state/fixture/identity.json" > "$state/personal.json"
 chmod 600 "$state/personal.json"
 export DOTFILES_PERSONAL_FILE="$state/personal.json"
-mkdir -p "$state/fixture/scripts"
-cp scripts/check-homebrew-prefix.sh scripts/prepare-homebrew-taps.sh "$state/fixture/scripts/"
+mkdir -p "$state/fixture/scripts" "$state/fixture/nix/activation"
+cp nix/activation/check-homebrew-prefix.sh nix/activation/prepare-homebrew-taps.sh "$state/fixture/nix/activation/"
 # Stub only the application dispatch of the immutable manager. The real Go
 # helper suites were run when building the package above.
 cat > "$state/fixture/scripts/mock-setapp.py" <<'PY_FIXTURE'
@@ -180,7 +180,7 @@ printf 'a\n' > "$state/fixture/flake.lock"
 first=$(nix store add-path "$state/fixture")
 printf 'b\n' > "$state/fixture/flake.lock"
 second=$(nix store add-path "$state/fixture")
-export MOCK_FIRST="$first" MOCK_SOURCE="$first" MOCK_BREW="$state/brew" MOCK_LOG="$state/log"
+export MOCK_FIRST="$first" MOCK_SOURCE="$first" MOCK_BREW="$state/brew" MOCK_LOG="$state/log" MOCK_MANAGER="$script"
 export MOCK_BREW_MODE=removals
 # Fake an already managed prefix; no real installation is touched.
 touch "$state/brew/.managed_by_nix_darwin"
@@ -206,6 +206,13 @@ case "$1" in
     esac ;;
   run)
     case " $* " in
+      *" _validate-personal "*)
+        [[ "$*" == *".#dotfiles"* ]]
+        shift
+        while [[ "$1" != -- ]]; do shift; done
+        shift
+        echo "validate-personal" >> "$MOCK_LOG"
+        exec "$MOCK_MANAGER" "$@" ;;
       *" _setapp "*|*" _vscode "*)
         [[ "$*" == *"path:$MOCK_SOURCE#dotfiles"* ]]
         shift
@@ -263,10 +270,21 @@ export PATH="$state/bin:$PATH"
 # The real Go entry point validates the checkout root and uses its bootstrap
 # helper to materialize the fake source; provide only public fixture files.
 mkdir -p "$state/repo/scripts"
-cp "$repo"/scripts/{personal-source.sh,validate-personal.py} "$state/repo/scripts/"
+cp "$repo/scripts/personal-source.sh" "$state/repo/scripts/"
 cp "$repo"/{flake.nix,justfile,identity.json} "$state/repo/"
 cd "$state/repo"
 git init -q
+# Refuse tracked private files (and a hardlinked alias outside the checkout)
+# before even invoking the Nix-built validator, which snapshots the public tree.
+cp "$state/personal.json" "$state/repo/tracked-personal.json"
+chmod 600 "$state/repo/tracked-personal.json"
+git add tracked-personal.json
+ln "$state/repo/tracked-personal.json" "$state/hardlinked.json"
+if DOTFILES_PERSONAL_FILE="$state/repo/tracked-personal.json" "$script" diff; then echo 'Tracked personal file accepted' >&2; exit 1; fi
+if DOTFILES_PERSONAL_FILE="$state/hardlinked.json" "$script" diff; then echo 'Hardlinked tracked personal file accepted' >&2; exit 1; fi
+if [[ -f "$MOCK_LOG" ]] && grep -q '^validate-personal' "$MOCK_LOG"; then echo 'Nix validation ran before private path guard' >&2; exit 1; fi
+rm "$state/hardlinked.json"
+git rm -f tracked-personal.json
 # Missing/fixture personal data must not invoke even the mocked activation.
 if DOTFILES_PERSONAL_FILE="$state/missing.json" "$script" diff; then echo 'Missing personal configuration accepted' >&2; exit 1; fi
 cp "$state/personal.json" "$state/fixture-invalid.json"

@@ -31,7 +31,7 @@ fmt:
 
 # Fail on unformatted files, anti-patterns and dead code; writes nothing
 lint:
-    bash scripts/check-public-fixture.sh
+    bash tests/check-public-fixture.sh
     nix fmt --no-update-lock-file -- --ci
     nix run --no-update-lock-file --inputs-from . nixpkgs#just -- --fmt --check --unstable
     nix run --no-update-lock-file --inputs-from . nixpkgs#statix -- check .
@@ -126,4 +126,4 @@ tui: (dotfiles "tui")
 
 # Exercise the TUI and encrypted backup/restore with disposable test keys
 tui-test:
-    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age nixpkgs#python3 --command env -u GOROOT -u GOTOOLDIR GOENV=off GOTOOLCHAIN=local go -C tui test -mod=readonly ./...
+    nix shell --no-update-lock-file --inputs-from . nixpkgs#go nixpkgs#sops nixpkgs#age --command env -u GOROOT -u GOTOOLDIR GOENV=off GOTOOLCHAIN=local go -C tui test -mod=readonly ./...

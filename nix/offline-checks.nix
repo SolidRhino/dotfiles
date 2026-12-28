@@ -18,27 +18,44 @@ let
         touch "$out"
       '';
 
-  firefox =
+  firefoxRuntime =
     mkCheck "firefox"
       [
-        ../scripts/check-firefox-addons.py
         ../tests/smoke-firefox-runtime.py
-        ../tests/test-firefox-addons.py
         ../tests/test-firefox-runtime.py
       ]
       [
-        "tests/test-firefox-addons.py"
         "tests/test-firefox-runtime.py"
       ];
 
+  # Keep both the Python browser-runtime fixtures and Go add-on/doctor
+  # fixtures available through the existing offline-firefox check.
+  firefox = pkgs.linkFarm "dotfiles-firefox-checks" [
+    {
+      name = "runtime";
+      path = firefoxRuntime;
+    }
+    {
+      name = "go-addons-and-doctor";
+      path = manager;
+    }
+  ];
+
+  # The package runs the synthetic graph fixtures. This derivation checks
+  # exhaustive coverage of the actual public root lock without any fetching.
   lockGroups =
-    mkCheck "lock-groups"
-      [
-        ../flake.lock
-        ../scripts/update-flake-group.py
-        ../tests/test-update-flake-group.py
-      ]
-      [ "tests/test-update-flake-group.py" ];
+    pkgs.runCommand "dotfiles-lock-groups-tests"
+      {
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = ../flake.lock;
+        };
+        nativeBuildInputs = [ manager ];
+      }
+      ''
+        dotfiles _lock-group inputs all "$src/flake.lock" > "$out"
+        dotfiles _lock-group verify all "$src/flake.lock" "$src/flake.lock"
+      '';
 
   # The packaged Go executable runs the real helper and rebuild tests in
   # its Nix check phase. Reuse it instead of launching duplicate Python tests.

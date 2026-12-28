@@ -39,7 +39,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   test -f "$manifest"
   "$manager/bin/dotfiles" _vscode check "$(cat "$manifest")"
   echo "Pinned VS Code archives, IDs, versions and dependencies OK"
-  bash tests/smoke-firefox.sh "$generation"
+  bash tests/smoke-firefox.sh "$generation" "$manager/bin/dotfiles"
 fi
 
 # Load the actual generated fragments. No real tmux state or server is touched.
