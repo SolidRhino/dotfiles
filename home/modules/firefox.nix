@@ -77,10 +77,10 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
-        # Disable the Relay suggestion checkbox without locking out opt-in.
+        # Disable Firefox Relay integration and prevent enabling it in the UI.
         "signon.firefoxRelay.feature" = {
           Value = "disabled";
-          Status = "user";
+          Status = "locked";
         };
         "browser.crashReports.unsubmittedCheck.autoSubmit2" = {
           Value = false;

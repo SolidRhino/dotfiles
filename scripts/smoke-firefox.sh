@@ -30,7 +30,7 @@ for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashRepor
   test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Status" "$policies")" = locked
 done
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Value' "$policies")" = disabled
-test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Status' "$policies")" = user
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Status' "$policies")" = locked
 test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
 case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
   true|false) ;;
