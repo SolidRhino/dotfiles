@@ -46,6 +46,29 @@ in
         "nl"
         "en-US"
       ];
+      # A distinct name avoids collisions with Firefox's region-dependent
+      # built-in Startpage engine. Use the official direct search URL.
+      SearchEngines = {
+        Add = [
+          {
+            Name = "Startpage.com";
+            URLTemplate = "https://www.startpage.com/sp/search?query={searchTerms}";
+            Method = "GET";
+            Alias = "@sp";
+          }
+        ];
+        Default = "Startpage.com";
+        DefaultPrivate = "Startpage.com";
+        Remove = [
+          "Google"
+          "Bing"
+          "Perplexity"
+          "Wikipedia"
+          "Wikipedia (en)"
+          "Wikipedia (nl)"
+          "Startpage"
+        ];
+      };
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
@@ -54,6 +77,11 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
+        # Disable the Relay suggestion checkbox without locking out opt-in.
+        "signon.firefoxRelay.feature" = {
+          Value = "disabled";
+          Status = "user";
+        };
         "browser.crashReports.unsubmittedCheck.autoSubmit2" = {
           Value = false;
           Status = "locked";
