@@ -22,7 +22,7 @@ grep -q 'MOZ_LEGACY_PROFILES="1"' "$generation/home-path/etc/profile.d/hm-sessio
 # Inspect the actual plist Home Manager imports, not the live user's defaults.
 policies=$(grep -oE '/nix/store/[a-z0-9]+-org\.mozilla\.firefox\.plist\.plist' "$generation/activate" | sort -u)
 /usr/bin/plutil -lint "$policies"
-for key in DisableTelemetry DisableFirefoxStudies UserMessaging:SkipOnboarding; do
+for key in DisableAccounts DisableTelemetry DisableFirefoxStudies UserMessaging:SkipOnboarding; do
   test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = true
 done
 for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashReports.unsubmittedCheck.enabled browser.tabs.crashReporting.sendReport browser.urlbar.suggest.recentsearches browser.urlbar.suggest.engines; do
@@ -66,6 +66,12 @@ grep -Fxq 'dictionaries/en-US.aff' <<<"$archive_entries"
 grep -Fxq 'dictionaries/en-US.dic' <<<"$archive_entries"
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:spellchecker.dictionary:Value' "$policies")" = nl,en-US
 test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:layout.spellcheckDefault:Value' "$policies")" = 1
+# Firefox treats explicit content languages as understood and never offers
+# automatic translation for either entry in the locked exclusion list.
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:intl.accept_languages:Value' "$policies")" = nl,en-US,en
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:intl.accept_languages:Status' "$policies")" = user
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:browser.translations.neverTranslateLanguages:Value' "$policies")" = nl,en
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:browser.translations.neverTranslateLanguages:Status' "$policies")" = locked
 # Home Manager obtains the Dutch language pack for the exact ESR build.
 test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:0' "$policies")" = nl
 test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:1' "$policies")" = en-US
