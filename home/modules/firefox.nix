@@ -75,6 +75,7 @@ in
       AutofillCreditCardEnabled = false;
       PasswordManagerEnabled = false;
       DisableAppUpdate = true; # Nix owns browser updates.
+      DisableAccounts = true; # Hide the Mozilla account UI and disable Sync.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
       OverrideFirstRunPage = "";
@@ -82,6 +83,20 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
+        # Mark both languages as understood so Firefox does not show the
+        # translation icon for ordinary pages in either language. Use a user
+        # preference because Firefox ignores implicit English fallback locales.
+        "intl.accept_languages" = {
+          Value = "nl,en-US,en";
+          Status = "user";
+        };
+        # Prevent automatic translation and prompts even if content language
+        # preferences change. The locked list is authoritative; translation
+        # remains available on demand, including for other languages.
+        "browser.translations.neverTranslateLanguages" = {
+          Value = "nl,en";
+          Status = "locked";
+        };
         # Keep spelling available in both languages; Firefox can select a
         # dictionary based on the site's language or the user's choice.
         "spellchecker.dictionary" = {

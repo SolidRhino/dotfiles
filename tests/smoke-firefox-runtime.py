@@ -66,6 +66,11 @@ const done = arguments[arguments.length - 1];
   // ESR uses the same exported SearchService module as the SearchEngines
   // enterprise policy; the former Services.search singleton is absent.
   const { SearchService } = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+  const { TranslationsParent } = ChromeUtils.importESModule("resource://gre/actors/TranslationsParent.sys.mjs");
+  const { TranslationsUtils } = ChromeUtils.importESModule("chrome://global/content/translations/TranslationsUtils.mjs");
+  const understood = [...TranslationsParent.getWebContentLanguages()];
+  const excluded = ["nl", "nl-NL", "nl-BE", "en", "en-US", "en-GB"];
+  const other = ["fr", "de", "es"];
   const search = await SearchService.getDefault();
   const privateSearch = await SearchService.getDefaultPrivate();
   const langpack = await AddonManager.getAddonByID("langpack-nl@firefox.mozilla.org");
@@ -81,6 +86,8 @@ const done = arguments[arguments.length - 1];
     ...events.filter(e => prefixes.includes(e.prefix)).map(e => String(e.arguments[0])),
     ...Object.values(PolicyFailures.getAll()).flat().map(String),
   ])];
+  const win = Services.wm.getMostRecentWindow("navigator:browser");
+  const accountButton = win?.document.getElementById("fxa-toolbar-menu-button");
   return {
     active: Services.policies.status === Services.policies.ACTIVE,
     policies: Object.keys(Services.policies.getActivePolicies() || {}),
@@ -93,6 +100,17 @@ const done = arguments[arguments.length - 1];
       !Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled"),
     relayLocked: Services.prefs.prefIsLocked("signon.firefoxRelay.feature") &&
       Services.prefs.getStringPref("signon.firefoxRelay.feature") === "disabled",
+    accountsLocked: Services.prefs.prefIsLocked("identity.fxaccounts.enabled") &&
+      !Services.prefs.getBoolPref("identity.fxaccounts.enabled"),
+    accountHidden: win?.document.documentElement.getAttribute("fxadisabled") === "true" &&
+      (!accountButton || win.getComputedStyle(accountButton).display === "none"),
+    translationExclusionsLocked:
+      Services.prefs.prefIsLocked("browser.translations.neverTranslateLanguages") &&
+      Services.prefs.getStringPref("browser.translations.neverTranslateLanguages") === "nl,en",
+    understoodLanguages: excluded.every(lang =>
+      understood.some(known => TranslationsUtils.langTagsMatch(known, lang))),
+    excludedLanguages: excluded.every(lang => TranslationsParent.shouldNeverTranslateLanguage(lang)) &&
+      other.every(lang => !TranslationsParent.shouldNeverTranslateLanguage(lang)),
     profile: Services.dirsvc.get("ProfD", Ci.nsIFile).path,
   };
 })().then(done, e => done({exception: String(e), stack: e.stack}));
@@ -138,9 +156,13 @@ def run_browser(app, profile, port, log, expected):
                 require(expected <= set(result["policies"]), f"Missing policies: {expected - set(result['policies'])}")
                 require(not result["errors"], f"Enterprise policy errors: {result['errors']}")
                 require(result["telemetryLocked"] and result["relayLocked"], "Expected locked preferences not enforced")
+                require(result["accountsLocked"], "Mozilla account policy is not locked")
+                require(result["translationExclusionsLocked"] and result["excludedLanguages"],
+                        "English/Dutch translation exclusions are not enforced")
+                require(result["understoodLanguages"], "Firefox does not recognize English and Dutch as understood")
                 if (result["search"] == result["privateSearch"] == "Startpage.com"
                         and result["requested"][:2] == ["nl", "en-US"]
-                        and result["langpack"]):
+                        and result["langpack"] and result["accountHidden"]):
                     client.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
                     require(proc.wait(timeout=20) == 0, "Firefox did not shut down cleanly")
                     return result
