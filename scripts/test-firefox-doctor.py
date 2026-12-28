@@ -52,14 +52,27 @@ class FirefoxDoctorTests(unittest.TestCase):
         self.assertIn('policy groups match macOS preferences (not runtime status)', output)
         self.assertIn('managed default profile selected', output)
         self.assertIn('dictionary selection matches', output)
-        self.assertIn('spellcheck setting differs', output)
-        self.assertIn('requested locales not recorded', output)
+        self.assertIn('WARN  Firefox spellcheck setting differs', output)
+        self.assertIn('WARN  Firefox requested locales not recorded', output)
         self.assertIn('Dutch language pack recorded active', output)
         self.assertIn('Dutch dictionary not recorded', output)
         self.assertIn('uBlock Origin recorded disabled', output)
         self.assertIn('SponsorBlock recorded installed but not active', output)
-        self.assertIn('Firefox was not launched', output)
+        self.assertIn('INFO  Firefox live policy/add-on state not checked; see about:policies and about:addons', output)
         self.assertEqual(before, {path: path.read_bytes() for path in self.home.rglob('*') if path.is_file()})
+
+    def test_missing_default_spellcheck_is_informational(self):
+        (self.profile / 'prefs.js').write_text('user_pref("spellchecker.dictionary", "nl,en-US");\n')
+        output = self.run_cli()
+        self.assertIn('INFO  Firefox spellcheck setting not recorded in prefs.js; requested value matches Firefox default', output)
+        self.assertNotIn('WARN  Firefox spellcheck setting', output)
+
+    def test_missing_nondefault_spellcheck_is_warning(self):
+        self.expected['Preferences']['layout.spellcheckDefault']['Value'] = 2
+        self.policy.write_bytes(plistlib.dumps(self.expected))
+        (self.profile / 'prefs.js').write_text('user_pref("spellchecker.dictionary", "nl,en-US");\n')
+        output = self.run_cli()
+        self.assertIn('WARN  Firefox spellcheck setting not recorded in prefs.js', output)
 
     def test_unavailable_policy_and_mismatched_profile(self):
         self.policy.write_bytes(b'broken')
