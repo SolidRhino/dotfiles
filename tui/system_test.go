@@ -1,0 +1,241 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestCommandOptions(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want commandOptions
+	}{
+		{nil, commandOptions{repo: "."}},
+		{[]string{"tui"}, commandOptions{repo: "."}},
+		{[]string{"doctor"}, commandOptions{repo: ".", action: "doctor"}},
+		{[]string{"--repo", "/tmp/example", "restore", "--backup", "macbook"},
+			commandOptions{repo: "/tmp/example", action: "restore", backup: "macbook"}},
+		{[]string{"--action", "verify", "--backup", "macbook"},
+			commandOptions{repo: ".", action: "verify", backup: "macbook", menu: true}},
+		{[]string{"check", "--repo", "/tmp/example"}, commandOptions{repo: "/tmp/example", action: "check"}},
+		{[]string{"--help"}, commandOptions{repo: ".", help: true}},
+	} {
+		var output bytes.Buffer
+		if got, err := parseCommand(tc.args, &output); err != nil || got != tc.want {
+			t.Fatalf("parse %q = %+v, %v; want %+v", tc.args, got, err, tc.want)
+		}
+	}
+	for _, args := range [][]string{
+		{"doctor", "switch"}, {"bogus"}, {"--action", "doctor", "switch"},
+		{"doctor", "--backup", "macbook"}, {"--action", "bogus"},
+		{"--repo"}, {"--action", "lint"},
+	} {
+		if _, err := parseCommand(args, &bytes.Buffer{}); err == nil {
+			t.Errorf("accepted unexpected arguments %q", args)
+		}
+	}
+}
+
+// Use only disposable repositories, a local bare remote, and isolated Git
+// settings. No real account, keys, credential helper, or network is consulted.
+func syncFixture(t *testing.T) (local, upstream string) {
+	t.Helper()
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(key, "Fixture")
+	}
+	for _, key := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(key, "fixture@example.invalid")
+	}
+	remote := filepath.Join(tmp, "remote.git")
+	upstream = filepath.Join(tmp, "upstream")
+	local = filepath.Join(tmp, "local")
+	gitFixture(t, tmp, "init", "--bare", "--initial-branch=main", remote)
+	gitFixture(t, tmp, "init", "--initial-branch=main", upstream)
+	putFixture(t, upstream, ".gitignore", "ignored.txt\n")
+	putFixture(t, upstream, "tracked", "original\n")
+	gitFixture(t, upstream, "add", ".")
+	gitFixture(t, upstream, "commit", "-m", "initial")
+	gitFixture(t, upstream, "remote", "add", "origin", remote)
+	gitFixture(t, upstream, "push", "-u", "origin", "main")
+	gitFixture(t, tmp, "clone", "--branch", "main", remote, local)
+	return local, upstream
+}
+
+func gitFixture(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func putFixture(t *testing.T, root, name, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func advanceFixture(t *testing.T, upstream, name string) {
+	t.Helper()
+	putFixture(t, upstream, name, "upstream\n")
+	gitFixture(t, upstream, "add", "-f", name)
+	gitFixture(t, upstream, "commit", "-m", "upstream change")
+	gitFixture(t, upstream, "push")
+}
+
+func TestGuardedGitSync(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		prepare     func(*testing.T, string, string)
+		advance     string
+		warning     string
+		collision   string
+		fastForward bool
+	}{
+		{name: "fast-forward", advance: "tracked", fastForward: true},
+		{name: "dirty-tracked", advance: "tracked", warning: "tracked files are modified", collision: "tracked",
+			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "tracked", "local private content\n") }},
+		{name: "ignored-collision", advance: "ignored.txt", warning: "would overwrite a local file", collision: "ignored.txt",
+			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "ignored.txt", "local private content\n") }},
+		{name: "untracked-collision", advance: "untracked", warning: "would overwrite a local file", collision: "untracked",
+			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "untracked", "local private content\n") }},
+		{name: "diverged", advance: "tracked", warning: "diverge",
+			prepare: func(t *testing.T, local, _ string) {
+				putFixture(t, local, "local", "local\n")
+				gitFixture(t, local, "add", "local")
+				gitFixture(t, local, "commit", "-m", "local commit")
+			}},
+		{name: "missing-upstream", advance: "tracked", warning: "no upstream branch",
+			prepare: func(t *testing.T, local, _ string) { gitFixture(t, local, "branch", "--unset-upstream") }},
+		{name: "unreachable-origin", advance: "tracked", warning: "cannot reach origin",
+			prepare: func(t *testing.T, local, _ string) {
+				gitFixture(t, local, "remote", "set-url", "origin", filepath.Join(local, "missing"))
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local, upstream := syncFixture(t)
+			if tc.prepare != nil {
+				tc.prepare(t, local, upstream)
+			}
+			before := gitFixture(t, local, "rev-parse", "HEAD")
+			advanceFixture(t, upstream, tc.advance)
+			var out, stderr bytes.Buffer
+			r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr}
+			if err := r.action("sync"); err != nil {
+				t.Fatal("sync should be soft", err)
+			}
+			after := gitFixture(t, local, "rev-parse", "HEAD")
+			if tc.fastForward {
+				if after == before || after != gitFixture(t, upstream, "rev-parse", "HEAD") {
+					t.Fatal("fast-forward failed")
+				}
+				if !strings.Contains(out.String(), "upstream change") || stderr.Len() != 0 {
+					t.Fatalf("unexpected sync output: %s, %s", out.String(), stderr.String())
+				}
+				out.Reset()
+				r.sync()
+				if out.Len() != 0 || stderr.Len() != 0 {
+					t.Fatal("up-to-date sync was not silent")
+				}
+			} else if after != before || !strings.Contains(stderr.String(), tc.warning) {
+				t.Fatalf("unsafe or unexpected outcome: %s; %s; %s", before, after, stderr.String())
+			}
+			if tc.collision != "" {
+				got, err := os.ReadFile(filepath.Join(local, tc.collision))
+				if err != nil || string(got) != "local private content\n" {
+					t.Fatal("local file was overwritten")
+				}
+			}
+		})
+	}
+}
+
+func TestBuildDiffAndSwitchDispatcher(t *testing.T) {
+	local, upstream := syncFixture(t)
+	putFixture(t, local, "scripts/rebuild.sh", "printf 'rebuild %s\\n' \"$1\"\n")
+	var out, stderr bytes.Buffer
+	r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr}
+	for _, action := range []string{"build", "diff", "switch"} {
+		advanceFixture(t, upstream, "tracked-"+action)
+		before := gitFixture(t, local, "rev-parse", "HEAD")
+		out.Reset()
+		if err := r.action(action); err != nil {
+			t.Fatal(err)
+		}
+		after := gitFixture(t, local, "rev-parse", "HEAD")
+		if action == "switch" && before != after {
+			t.Fatal("switch dispatcher must leave sync to existing preview safety script")
+		}
+		if action != "switch" && before == after {
+			t.Fatal("build/diff must sync first")
+		}
+		if !strings.Contains(out.String(), "rebuild "+action) {
+			t.Fatalf("wrong rebuild call: %s", out.String())
+		}
+	}
+}
+
+func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
+	if _, err := os.Stat("/etc/NIXOS"); runtime.GOOS == "linux" && err == nil {
+		t.Skip("TUI activation is intentionally refused on NixOS")
+	}
+	root := t.TempDir()
+	putFixture(t, root, "scripts/rebuild.sh", "printf '%s,%s,%s\\n' \"$DOTFILES_CONFIRM_ZAP\" \"$DOTFILES_CONFIRM_SETAPP_CLEANUP\" \"$DOTFILES_CONFIRM_VSCODE_CLEANUP\"\n")
+	for _, key := range []string{"DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP"} {
+		t.Setenv(key, "1")
+	}
+	run := func(menu bool, input string) (string, error) {
+		var out bytes.Buffer
+		c := console{bufio.NewReader(strings.NewReader(input)), &out}
+		err := systemAction(root, "switch", c, menu)
+		return out.String(), err
+	}
+	if out, err := run(true, "n\n"); err == nil || strings.Contains(out, "1,1,1") || strings.Contains(out, ",,\n") {
+		t.Fatal("denied menu switch invoked rebuild")
+	}
+	if out, err := run(true, "y\n"); err != nil || !strings.HasSuffix(out, ",,\n") {
+		t.Fatalf("menu forwarded approval environment: %q, %v", out, err)
+	}
+	if out, err := run(false, ""); err != nil || out != "1,1,1\n" {
+		t.Fatalf("direct CLI should preserve explicit unattended approval variables: %q, %v", out, err)
+	}
+}
+
+func TestLockedInputs(t *testing.T) {
+	raw := []byte(`{"locks":{"root":"root","nodes":{"root":{"inputs":{"flake-parts":"flake-parts_2","nixpkgs":"nixpkgs_2","private":"private"}},"flake-parts_2":{"locked":{"rev":"123456789","lastModified":1700000000}},"nixpkgs_2":{"locked":{"rev":"abcdef012","lastModified":1700000000}},"brew-src":{"locked":{"rev":"fedcba098","lastModified":1700000000}},"private":{"locked":{"rev":"private-data","lastModified":1700000000}}}}}`)
+	var out bytes.Buffer
+	if err := printInputs(&out, raw); err != nil {
+		t.Fatal(err)
+	}
+	want := "brew-src: fedcba0 2023-11-14T22:13:20Z\nflake-parts: 1234567 2023-11-14T22:13:20Z\nnixpkgs: abcdef0 2023-11-14T22:13:20Z\n"
+	if out.String() != want {
+		t.Errorf("pin listing mismatch: got %q; want %q", out.String(), want)
+	}
+	if err := printInputs(&out, []byte(`{}`)); err == nil {
+		t.Fatal("missing lock root accepted")
+	}
+}

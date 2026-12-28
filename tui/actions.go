@@ -67,24 +67,16 @@ func installPersonal(root string, data []byte, c console) error {
 	return nil
 }
 func runAction(root, a, selectedBackup string, c console) error {
+	return runActionMode(root, a, selectedBackup, c, true)
+}
+
+func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
+	if isSystemAction(a) {
+		return systemAction(root, a, c, menu)
+	}
 	switch a {
 	case "firefox-backup", "firefox-restore":
 		return firefoxBackupAction(root, a, c)
-	case "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean":
-		if a == "switch" {
-			if _, e := os.Stat("/etc/NIXOS"); runtime.GOOS == "linux" && e == nil {
-				return errors.New("this checkout's switch targets standalone Home Manager, not the NixOS system; use the private NixOS host flake")
-			}
-			if !c.confirm("Run just switch? It can remove undeclared apps and activate the system.") {
-				return errors.New("cancelled")
-			}
-		}
-		if a == "clean" && !c.confirm("Delete old generations and collect garbage (keep five)?") {
-			return errors.New("cancelled")
-		}
-		return terminal(root, "just", a)
-	case "git-status":
-		return terminal(root, "git", "status", "--short")
 	case "machines":
 		_, host, system, e := localIdentity(root)
 		if e != nil {
