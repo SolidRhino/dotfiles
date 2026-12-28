@@ -99,7 +99,7 @@ switch: (dotfiles "switch")
 # Bootstrap diagnostics must still work when Nix itself or the flake is broken.
 # Both CLI and TUI also use this same read-only implementation.
 doctor:
-    bash scripts/doctor.sh
+    @bash scripts/doctor.sh
 
 # Explicit backup of mutable macOS settings, not part of activation
 backup:

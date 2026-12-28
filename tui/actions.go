@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
 	term "github.com/charmbracelet/x/term"
 )
 
@@ -376,7 +377,7 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 			name string
 			apps []string
 		}{{"Homebrew casks", obj.Homebrew.Casks}, {"Setapp apps", obj.Homebrew.SetappApps}} {
-			fmt.Fprintf(c.out, "\n%s (%d)\n", row.name, len(row.apps))
+			fmt.Fprintf(c.out, "\n%s\n", presentation.Heading(c.out, fmt.Sprintf("%s (%d)", row.name, len(row.apps))))
 			for _, name := range row.apps {
 				fmt.Fprintf(c.out, "  %q\n", name)
 			}
@@ -386,7 +387,7 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		fmt.Fprintf(c.out, "\nApp Store (%d)\n", len(names))
+		fmt.Fprintf(c.out, "\n%s\n", presentation.Heading(c.out, fmt.Sprintf("App Store (%d)", len(names))))
 		for _, k := range names {
 			fmt.Fprintf(c.out, "  %q: %d\n", k, obj.Homebrew.MasApps[k])
 		}

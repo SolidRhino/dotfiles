@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
 	"github.com/SolidRhino/dotfiles/tui/internal/rebuild"
 )
 
@@ -47,7 +48,7 @@ func (r systemRunner) output(name string, args ...string) ([]byte, error) {
 }
 
 func (r systemRunner) warn(format string, args ...any) {
-	fmt.Fprintf(r.stderr, "sync: "+format+", evaluating the local tree\n", args...)
+	fmt.Fprintf(r.stderr, presentation.ForWriter(r.stderr).Warning("sync: ")+format+", evaluating the local tree\n", args...)
 }
 
 // Sync is a convenience, never a precondition for a rebuild. A tracked change,
@@ -167,12 +168,22 @@ func printInputs(out io.Writer, raw []byte) error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	style := presentation.ForWriter(out)
+	if style.Interactive {
+		fmt.Fprintln(out, style.Heading("LOCKED INPUTS"))
+		fmt.Fprintf(out, "%-24s %-9s %s\n", "INPUT", "REVISION", "UPDATED (UTC)")
+	}
 	for _, name := range names {
 		n, exists := metadata.Locks.Nodes[pins[name]]
 		if !exists || len(n.Locked.Rev) < 7 || n.Locked.LastModified <= 0 {
 			return fmt.Errorf("missing locked revision or timestamp for %s", name)
 		}
-		fmt.Fprintf(out, "%s: %s %s\n", name, n.Locked.Rev[:7], time.Unix(n.Locked.LastModified, 0).UTC().Format(time.RFC3339))
+		updated := time.Unix(n.Locked.LastModified, 0).UTC()
+		if style.Interactive {
+			fmt.Fprintf(out, "%-24s %s   %s\n", name, style.Accent(n.Locked.Rev[:7]), updated.Format("2006-01-02 15:04"))
+		} else {
+			fmt.Fprintf(out, "%s: %s %s\n", name, n.Locked.Rev[:7], updated.Format(time.RFC3339))
+		}
 	}
 	return nil
 }
