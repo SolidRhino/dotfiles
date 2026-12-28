@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,9 +178,12 @@ func TestGuardedGitSync(t *testing.T) {
 
 func TestBuildDiffAndSwitchDispatcher(t *testing.T) {
 	local, upstream := syncFixture(t)
-	putFixture(t, local, "scripts/rebuild.sh", "printf 'rebuild %s\\n' \"$1\"\n")
 	var out, stderr bytes.Buffer
-	r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr}
+	r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr,
+		rebuild: func(root, mode string, env []string, in io.Reader, out, stderr io.Writer) error {
+			fmt.Fprintf(out, "rebuild %s\n", mode)
+			return nil
+		}}
 	for _, action := range []string{"build", "diff", "switch"} {
 		advanceFixture(t, upstream, "tracked-"+action)
 		before := gitFixture(t, local, "rev-parse", "HEAD")
@@ -188,7 +193,7 @@ func TestBuildDiffAndSwitchDispatcher(t *testing.T) {
 		}
 		after := gitFixture(t, local, "rev-parse", "HEAD")
 		if action == "switch" && before != after {
-			t.Fatal("switch dispatcher must leave sync to existing preview safety script")
+			t.Fatal("switch dispatcher must leave sync to immutable preview implementation")
 		}
 		if action != "switch" && before == after {
 			t.Fatal("build/diff must sync first")
@@ -204,14 +209,22 @@ func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
 		t.Skip("TUI activation is intentionally refused on NixOS")
 	}
 	root := t.TempDir()
-	putFixture(t, root, "scripts/rebuild.sh", "printf '%s,%s,%s\\n' \"$DOTFILES_CONFIRM_ZAP\" \"$DOTFILES_CONFIRM_SETAPP_CLEANUP\" \"$DOTFILES_CONFIRM_VSCODE_CLEANUP\"\n")
 	for _, key := range []string{"DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP"} {
 		t.Setenv(key, "1")
 	}
 	run := func(menu bool, input string) (string, error) {
 		var out bytes.Buffer
 		c := console{bufio.NewReader(strings.NewReader(input)), &out}
-		err := systemAction(root, "switch", c, menu)
+		err := systemActionWithRebuild(root, "switch", c, menu,
+			func(root, mode string, env []string, in io.Reader, out, stderr io.Writer) error {
+				values := map[string]string{}
+				for _, item := range env {
+					key, value, _ := strings.Cut(item, "=")
+					values[key] = value
+				}
+				fmt.Fprintf(out, "%s,%s,%s\n", values["DOTFILES_CONFIRM_ZAP"], values["DOTFILES_CONFIRM_SETAPP_CLEANUP"], values["DOTFILES_CONFIRM_VSCODE_CLEANUP"])
+				return nil
+			})
 		return out.String(), err
 	}
 	if out, err := run(true, "n\n"); err == nil || strings.Contains(out, "1,1,1") || strings.Contains(out, ",,\n") {

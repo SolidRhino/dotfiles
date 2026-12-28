@@ -4,6 +4,9 @@ set -euo pipefail
 generation=${1:?generation path required}
 bin="$generation/home-path/bin"
 files="$generation/home-files"
+if [[ "$(uname -s)" == Darwin ]]; then
+  manager=$(nix build --no-update-lock-file --no-link --print-out-paths .#dotfiles)
+fi
 state=$(mktemp -d)
 export HOME="$state/home" XDG_CONFIG_HOME="$state/config"
 export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache"
@@ -34,7 +37,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   echo "Docker client and DDEV retained; removed Nix engines absent"
   manifest="$files/.config/vscode/nix4vscode-extensions.json"
   test -f "$manifest"
-  python3 scripts/vscode-sync.py check "$(cat "$manifest")"
+  "$manager/bin/dotfiles" _vscode check "$(cat "$manifest")"
   echo "Pinned VS Code archives, IDs, versions and dependencies OK"
   bash tests/smoke-firefox.sh "$generation"
 fi

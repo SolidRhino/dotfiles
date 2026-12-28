@@ -387,6 +387,13 @@ func parseCommand(args []string, out io.Writer) (commandOptions, error) {
 }
 
 func main() {
+	if handled, err := internalCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	opts, err := parseCommand(os.Args[1:], os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

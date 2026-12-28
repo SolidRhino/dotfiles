@@ -18,7 +18,10 @@
       checks = {
         nixvim = inputs'.nixvim.packages.default;
       }
-      // import ../nix/offline-checks.nix { inherit pkgs; };
+      // import ../nix/offline-checks.nix {
+        inherit pkgs;
+        manager = config.packages.dotfiles;
+      };
 
       # A packaged CLI/TUI entry point shared by all supported platforms.
       packages.dotfiles = import ../nix/dotfiles-manager.nix { inherit pkgs; };

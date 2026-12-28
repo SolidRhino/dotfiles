@@ -1,5 +1,5 @@
 # Pure regression checks. Never access the real home, browser, or Nix daemon.
-{ pkgs }:
+{ pkgs, manager }:
 let
   inherit (pkgs) lib;
   mkCheck =
@@ -22,15 +22,12 @@ let
     mkCheck "firefox"
       [
         ../scripts/check-firefox-addons.py
-        ../scripts/firefox-doctor.py
         ../tests/smoke-firefox-runtime.py
         ../tests/test-firefox-addons.py
-        ../tests/test-firefox-doctor.py
         ../tests/test-firefox-runtime.py
       ]
       [
         "tests/test-firefox-addons.py"
-        "tests/test-firefox-doctor.py"
         "tests/test-firefox-runtime.py"
       ];
 
@@ -43,18 +40,9 @@ let
       ]
       [ "tests/test-update-flake-group.py" ];
 
-  appSync =
-    mkCheck "app-sync"
-      [
-        ../scripts/setapp-sync.py
-        ../scripts/vscode-sync.py
-        ../tests/test-setapp.py
-        ../tests/test-vscode.py
-      ]
-      [
-        "tests/test-setapp.py"
-        "tests/test-vscode.py"
-      ];
+  # The packaged Go executable runs the real helper and rebuild tests in
+  # its Nix check phase. Reuse it instead of launching duplicate Python tests.
+  appSync = manager;
 in
 {
   offline-firefox = firefox;

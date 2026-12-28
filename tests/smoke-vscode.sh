@@ -5,6 +5,11 @@ set -euo pipefail
 
 manifest="${1:?VS Code manifest required}"
 casks="${2:?resolved pinned cask metadata required}"
+manager=${3:-}
+if [[ -z "$manager" ]]; then
+  manager_path=$(nix build --no-update-lock-file --no-link --print-out-paths .#dotfiles)
+  manager="$manager_path/bin/dotfiles"
+fi
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
   echo "This VS Code installation smoke test requires native Apple Silicon macOS" >&2
   exit 1
@@ -74,10 +79,10 @@ chmod +x "$state/code"
 reported=$("$state/code" --version)
 test "$(sed -n '1p' <<<"$reported")" = "$version"
 test -z "$("$state/code" --list-extensions --show-versions)"
-plan=$(python3 scripts/vscode-sync.py plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
+plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
 test "$(jq '.install | length' <<<"$plan")" = "$(jq '.extensions | length' "$manifest")"
-python3 scripts/vscode-sync.py apply "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code" <<<"$plan"
-plan=$(python3 scripts/vscode-sync.py plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
+"$manager" _vscode apply "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code" <<<"$plan"
+plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
 jq -e '(.install | length) == 0 and (.remove | length) == 0' <<<"$plan" >/dev/null
 
 # Ensure the installed extensions are real writable directories, rather than

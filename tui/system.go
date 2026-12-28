@@ -12,14 +12,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SolidRhino/dotfiles/tui/internal/rebuild"
 )
 
+type rebuildAction func(root, mode string, env []string, in io.Reader, out, stderr io.Writer) error
+
 type systemRunner struct {
-	root   string
-	env    []string
-	in     io.Reader
-	out    io.Writer
-	stderr io.Writer
+	root    string
+	env     []string
+	in      io.Reader
+	out     io.Writer
+	stderr  io.Writer
+	rebuild rebuildAction
 }
 
 func (r systemRunner) command(name string, args ...string) *exec.Cmd {
@@ -172,9 +177,15 @@ func printInputs(out io.Writer, raw []byte) error {
 	return nil
 }
 
-// The CLI and TUI use the same dispatcher. The deliberately separate checked
-// rebuild script owns immutable preview, confirmation, and app reconciliation
-// until that critical path can be migrated with equivalent tests.
+// The CLI and TUI share both orchestration and the immutable-source rebuild.
+func (r systemRunner) runRebuild(name string) error {
+	run := r.rebuild
+	if run == nil {
+		run = rebuild.Run
+	}
+	return run(r.root, name, r.env, r.in, r.out, r.stderr)
+}
+
 func (r systemRunner) action(name string) error {
 	switch name {
 	case "check":
@@ -184,9 +195,9 @@ func (r systemRunner) action(name string) error {
 		return nil
 	case "build", "diff":
 		r.sync()
-		return r.run("bash", "scripts/rebuild.sh", name)
+		return r.runRebuild(name)
 	case "switch":
-		return r.run("bash", "scripts/rebuild.sh", name)
+		return r.runRebuild(name)
 	case "doctor":
 		return r.run("bash", "scripts/doctor.sh")
 	case "inputs":
@@ -218,6 +229,10 @@ func isSystemAction(name string) bool {
 }
 
 func systemAction(root, name string, c console, menu bool) error {
+	return systemActionWithRebuild(root, name, c, menu, nil)
+}
+
+func systemActionWithRebuild(root, name string, c console, menu bool, run rebuildAction) error {
 	env := os.Environ()
 	if menu {
 		if name == "switch" {
@@ -235,6 +250,6 @@ func systemAction(root, name string, c console, menu bool) error {
 		// of automation flags inherited from a parent process.
 		env = withoutEnv(env, "DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP")
 	}
-	r := systemRunner{root: root, env: env, in: os.Stdin, out: c.out, stderr: os.Stderr}
+	r := systemRunner{root: root, env: env, in: os.Stdin, out: c.out, stderr: os.Stderr, rebuild: run}
 	return r.action(name)
 }

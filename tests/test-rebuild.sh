@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Exercise the real preview/switch entry point with inert fake nh and Brew.
 set -euo pipefail
-script="$(pwd)/scripts/rebuild.sh"
+repo=$(pwd -P)
+manager=$(nix build --no-update-lock-file --no-link --print-out-paths .#dotfiles)
+script="$manager/bin/dotfiles"
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 # Verify the real immutable flake reference evaluates the actual candidate
@@ -26,7 +28,6 @@ jq -r '.[]' "$state/setapp.json" > "$state/setapp-expected"
 cmp "$state/setapp-expected" "$state/setapp-bundle"
 nix eval --no-update-lock-file --raw "$cfg.home-manager.users.$username.home.file.\".config/vscode/nix4vscode-extensions.json\".text" > "$state/vscode.json"
 jq -e '(.extensions | length > 0) and (.extensions | map(.id) | unique | length) == (.extensions | length) and any(.extensions[]; .id == "ms-dotnettools.csdevkit")' "$state/vscode.json" >/dev/null
-python3 -B tests/test-vscode.py
 # Test the Firefox module against the actual pinned Betterfox ESR source,
 # including negative cases without installing or evaluating another browser.
 nix eval --no-update-lock-file --impure --json --expr '
@@ -145,11 +146,11 @@ PY_CANONICAL
 jq 'del(.schemaVersion)' "$state/fixture/identity.json" > "$state/personal.json"
 chmod 600 "$state/personal.json"
 export DOTFILES_PERSONAL_FILE="$state/personal.json"
-python3 tests/test-setapp.py
 mkdir -p "$state/fixture/scripts"
 cp scripts/check-homebrew-prefix.sh scripts/prepare-homebrew-taps.sh "$state/fixture/scripts/"
-# Stub only the Setapp script here; its real behavior is tested above.
-cat > "$state/fixture/scripts/setapp-sync.py" <<'PY_FIXTURE'
+# Stub only the application dispatch of the immutable manager. The real Go
+# helper suites were run when building the package above.
+cat > "$state/fixture/scripts/mock-setapp.py" <<'PY_FIXTURE'
 import json
 import os
 import sys
@@ -162,7 +163,7 @@ if sys.argv[1] == "plan":
 else:
     assert json.load(sys.stdin)["ready"]
 PY_FIXTURE
-cat > "$state/fixture/scripts/vscode-sync.py" <<'PY_FIXTURE'
+cat > "$state/fixture/scripts/mock-vscode.py" <<'PY_FIXTURE'
 import json
 import os
 import sys
@@ -203,7 +204,22 @@ case "$1" in
         printf '["Keep"]' ;;
       *) exit 20 ;;
     esac ;;
-  run) echo "nh $*" >> "$MOCK_LOG" ;;
+  run)
+    case " $* " in
+      *" _setapp "*|*" _vscode "*)
+        [[ "$*" == *"path:$MOCK_SOURCE#dotfiles"* ]]
+        shift
+        while [[ "$1" != -- ]]; do shift; done
+        shift
+        case "$1" in
+          _setapp) helper=mock-setapp.py ;;
+          _vscode) helper=mock-vscode.py ;;
+          *) exit 22 ;;
+        esac
+        shift
+        exec python3 "$MOCK_SOURCE/scripts/$helper" "$@" ;;
+      *) echo "nh $*" >> "$MOCK_LOG" ;;
+    esac ;;
   *) exit 21 ;;
 esac
 EOF
@@ -244,30 +260,35 @@ echo test-host
 EOF
 chmod +x "$state/bin/"* "$state/brew/bin/brew"
 export PATH="$state/bin:$PATH"
+# The real Go entry point validates the checkout root and uses its bootstrap
+# helper to materialize the fake source; provide only public fixture files.
+mkdir -p "$state/repo/scripts"
+cp "$repo"/scripts/{personal-source.sh,validate-personal.py} "$state/repo/scripts/"
+cp "$repo"/{flake.nix,justfile,identity.json} "$state/repo/"
 cd "$state/repo"
 git init -q
 # Missing/fixture personal data must not invoke even the mocked activation.
-if DOTFILES_PERSONAL_FILE="$state/missing.json" bash "$script" diff; then echo 'Missing personal configuration accepted' >&2; exit 1; fi
+if DOTFILES_PERSONAL_FILE="$state/missing.json" "$script" diff; then echo 'Missing personal configuration accepted' >&2; exit 1; fi
 cp "$state/personal.json" "$state/fixture-invalid.json"
 chmod 600 "$state/fixture-invalid.json"
 jq '.profile = "example"' "$state/personal.json" > "$state/fixture-invalid.json"
-if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" bash "$script" diff; then echo 'Public fixture accepted' >&2; exit 1; fi
+if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" "$script" diff; then echo 'Public fixture accepted' >&2; exit 1; fi
 # An unsupported schema must fail before invoking even a mocked preview.
 jq '.schemaVersion = 2' "$state/personal.json" > "$state/fixture-invalid.json"
-if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" bash "$script" diff; then echo 'Unsupported schema accepted' >&2; exit 1; fi
+if DOTFILES_PERSONAL_FILE="$state/fixture-invalid.json" "$script" diff; then echo 'Unsupported schema accepted' >&2; exit 1; fi
 # Dry-run captures planned removals without force or prompt.
-bash "$script" diff
+"$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
 grep -q -- '--dry' "$MOCK_LOG"
 grep -q -- '--no-update-lock-file' "$MOCK_LOG"
 # Same source can activate only with explicit unattended consent.
-if bash "$script" switch </dev/null; then echo 'Unconfirmed switch unexpectedly succeeded' >&2; exit 1; fi
+if "$script" switch </dev/null; then echo 'Unconfirmed switch unexpectedly succeeded' >&2; exit 1; fi
 # A change after preview aborts before any activation or sync.
 export MOCK_SOURCE="$second"
-if DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null; then echo 'Changed source unexpectedly activated' >&2; exit 1; fi
+if DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null; then echo 'Changed source unexpectedly activated' >&2; exit 1; fi
 test "$(grep -c '^nh ' "$MOCK_LOG")" = 1
 export MOCK_SOURCE="$first"
-DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null
+DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null
 test ! -f .git/dotfiles-preview
 test "$(grep -c '^nh ' "$MOCK_LOG")" = 2
 test "$(grep -cF "path:$first" "$MOCK_LOG")" = 2
@@ -275,45 +296,45 @@ if grep -q '^just sync' "$MOCK_LOG"; then echo 'Previewed source re-synced unexp
 # Setapp apply occurs only after successful nh activation; unattended removal
 # requires its own explicit permission, not the existing Brew-only switch flag.
 export MOCK_SETAPP_MODE=remove
-bash "$script" diff
+"$script" diff
 before_apply=$(grep -c '^setapp-apply' "$MOCK_LOG")
-if DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null; then
+if DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null; then
   echo 'Unconfirmed Setapp removal unexpectedly accepted' >&2
   exit 1
 fi
 test "$(grep -c '^setapp-apply' "$MOCK_LOG")" = "$before_apply"
-DOTFILES_CONFIRM_ZAP=1 DOTFILES_CONFIRM_SETAPP_CLEANUP=1 bash "$script" switch </dev/null
+DOTFILES_CONFIRM_ZAP=1 DOTFILES_CONFIRM_SETAPP_CLEANUP=1 "$script" switch </dev/null
 test "$(tail -1 "$MOCK_LOG")" = vscode-apply
 test "$(tail -2 "$MOCK_LOG" | head -1)" = setapp-apply
 test "$(tail -3 "$MOCK_LOG" | head -1 | cut -d' ' -f1)" = nh
 export MOCK_SETAPP_MODE=clean
 export MOCK_VSCODE_MODE=remove
-bash "$script" diff
+"$script" diff
 before_apply=$(grep -c '^vscode-apply' "$MOCK_LOG")
-if DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null; then
+if DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null; then
   echo 'Unconfirmed VS Code removal unexpectedly accepted' >&2
   exit 1
 fi
 test "$(grep -c '^vscode-apply' "$MOCK_LOG")" = "$before_apply"
-DOTFILES_CONFIRM_ZAP=1 DOTFILES_CONFIRM_VSCODE_CLEANUP=1 bash "$script" switch </dev/null
+DOTFILES_CONFIRM_ZAP=1 DOTFILES_CONFIRM_VSCODE_CLEANUP=1 "$script" switch </dev/null
 test "$(tail -1 "$MOCK_LOG")" = vscode-apply
 export MOCK_VSCODE_MODE=clean
 # Actual preview errors fail closed, and no stale preview is kept.
 export MOCK_BREW_MODE=failed
-if bash "$script" diff; then echo 'Failed cleanup unexpectedly accepted' >&2; exit 1; fi
+if "$script" diff; then echo 'Failed cleanup unexpectedly accepted' >&2; exit 1; fi
 test ! -f .git/dotfiles-preview
 # A marker alone must not disguise a real reported error.
 export MOCK_BREW_MODE=failed_with_marker
-if bash "$script" diff; then echo 'Error plus marker unexpectedly accepted' >&2; exit 1; fi
+if "$script" diff; then echo 'Error plus marker unexpectedly accepted' >&2; exit 1; fi
 test ! -f .git/dotfiles-preview
 # With no preview, switch syncs exactly once and only activates its snapshot.
 export MOCK_BREW_MODE=clean
-DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null
+DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null
 test "$(grep -c '^just sync' "$MOCK_LOG")" = 1
 test ! -f .git/dotfiles-preview
 # The pinned Brew 7.0.15 marker omits "with the same options".
 export MOCK_BREW_MODE=removals_pinned
-bash "$script" diff
+"$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
 rm -f .git/dotfiles-preview
 
@@ -321,16 +342,16 @@ rm -f .git/dotfiles-preview
 # while the real nix-homebrew module would install Brew during activation.
 before_brew=$(grep -c '^brew-preview' "$MOCK_LOG")
 export MOCK_BREW="$state/fresh-prefix"
-bash "$script" diff
+"$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
-DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null
+DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null
 test "$(grep -c '^brew-preview' "$MOCK_LOG")" = "$before_brew"
 test ! -e "$MOCK_BREW"
 
 # A partial prefix is not a fresh installation; fail closed.
 mkdir -p "$state/partial-prefix/Cellar"
 export MOCK_BREW="$state/partial-prefix"
-if bash "$script" diff; then echo 'Partial prefix unexpectedly accepted' >&2; exit 1; fi
+if "$script" diff; then echo 'Partial prefix unexpectedly accepted' >&2; exit 1; fi
 test ! -f .git/dotfiles-preview
 
 # An official existing checkout can be adopted; tracked edits cannot.
@@ -342,9 +363,9 @@ git -C "$MOCK_BREW" init -q
 git -C "$MOCK_BREW" remote add origin https://github.com/Homebrew/brew.git
 git -C "$MOCK_BREW" add README.md bin/brew
 git -C "$MOCK_BREW" -c user.email=ci@invalid.tld -c user.name=CI commit -qm fixture
-bash "$script" diff
+"$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
 printf 'local change\n' >> "$MOCK_BREW/README.md"
-if DOTFILES_CONFIRM_ZAP=1 bash "$script" switch </dev/null; then echo 'Modified legacy prefix unexpectedly accepted' >&2; exit 1; fi
+if DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null; then echo 'Modified legacy prefix unexpectedly accepted' >&2; exit 1; fi
 test -d "$MOCK_BREW/Cellar"
 echo "Exact preview, fresh install, safe adoption and non-destructive Brew tests passed"

@@ -41,7 +41,7 @@ pkgs.buildGoModule {
     JSON
   '';
 
-  vendorHash = "sha256-vK4AhCv+7wERgWuqdTL0nNuOWxjouLV9sSHgGy9y9dw=";
+  vendorHash = "sha256-iptclieSWwndsaV97S1RW6cqGc5DJdMQcoaMBG/hy0M=";
 
   nativeBuildInputs = [ pkgs.makeWrapper ];
   nativeCheckInputs =

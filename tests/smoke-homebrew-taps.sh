@@ -5,6 +5,7 @@
 set -euo pipefail
 
 generation=${1:?generation path required}
+manager=$(nix build --no-update-lock-file --no-link --print-out-paths .#dotfiles)
 hostname=$(jq -er .hostname identity.json)
 cfg=".#darwinConfigurations.$hostname.config"
 state=$(mktemp -d)
@@ -61,7 +62,6 @@ echo "Actual pinned Brew resolved ${#casks[@]} casks and ${#brews[@]} formulae i
 
 # Test exactly the VS Code editor build and VSIX files selected by the lock.
 bash tests/smoke-vscode.sh \
-  "$generation/home-files/.config/vscode/nix4vscode-extensions.json" "$state/casks.json"
+  "$generation/home-files/.config/vscode/nix4vscode-extensions.json" "$state/casks.json" "$manager/bin/dotfiles"
 
-# Repeat the inert Setapp reconciliation tests on native macOS.
-python3 tests/test-setapp.py
+# Setapp fixture tests run natively as part of the packaged manager build.
