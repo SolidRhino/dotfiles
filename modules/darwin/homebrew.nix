@@ -21,8 +21,8 @@ let
       export PATH=${checkPath}:$PATH
       ${builtins.readFile path}
     '';
-  checkPrefix = mkCheckScript "check-homebrew-prefix" ../nix/activation/check-homebrew-prefix.sh;
-  prepareTaps = mkCheckScript "prepare-homebrew-taps" ../nix/activation/prepare-homebrew-taps.sh;
+  checkPrefix = mkCheckScript "check-homebrew-prefix" ../../nix/activation/check-homebrew-prefix.sh;
+  prepareTaps = mkCheckScript "prepare-homebrew-taps" ../../nix/activation/prepare-homebrew-taps.sh;
   inherit (config.homebrew) prefix;
   prefixArg = lib.escapeShellArg prefix;
   brewBin = "${prefix}/bin/brew";

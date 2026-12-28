@@ -162,9 +162,9 @@ Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager
 ## Repository layout
 
 - [`flake.nix`](flake.nix), `flake.lock` and [`flake/`](flake/): pinned inputs, platforms and flake-parts outputs.
-- [`hosts/`](hosts/): macOS settings, Homebrew and Setapp.
+- [`hosts/`](hosts/): per-machine macOS system configuration.
 - [`home/modules/`](home/modules/): shared user configuration.
-- [`modules/nixos.nix`](modules/nixos.nix): reusable NixOS module.
+- [`modules/`](modules/): reusable NixOS and macOS system modules; [`modules/darwin/`](modules/darwin/) manages Homebrew and Setapp.
 - [`nix/`](nix/): packaged manager and shared Nix checks. [`nix/activation/`](nix/activation/) contains independent Homebrew and Firefox activation guards.
 - [`tui/`](tui/): the shared Go CLI, TUI and tested internal management packages.
 - [`scripts/`](scripts/): two independent bootstrap helpers (doctor and personal source materialization). [`justfile`](justfile): familiar commands.

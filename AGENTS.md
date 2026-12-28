@@ -48,7 +48,7 @@ flake.nix  (username, hostname, mkLinuxHome, devTools)
 | `omp.nix` | — (`programs.omp.*`) | imports the module from `omp-nix`, pins `package`, and holds the declarative settings (~150 lines of data) |
 | `misc.nix` | `home.file` | `~/.hushlogin`, `~/.mackup*`, `fish/conf.d/op-plugins.fish` |
 
-**Data flow for a rebuild:** `just switch` → `dotfiles switch` (`tui/internal/rebuild`) → `nh darwin switch path:/nix/store/<snapshot> -H dotfiles-ci --no-update-lock-file` → nix evaluates `flake.nix` → `hosts/darwin.nix` (PAM, system fish) + `hosts/homebrew.nix` (nix-homebrew setup, Brewfile) + `home/default.nix` tree → activation writes `/etc` via `/etc/static`, installs `~/.nix-profile`, then runs the Home Manager activation which symlinks every target into the store. The one exception is omp's config: a `home.activation` step *copies* it, because omp needs to rewrite it at runtime.
+**Data flow for a rebuild:** `just switch` → `dotfiles switch` (`tui/internal/rebuild`) → `nh darwin switch path:/nix/store/<snapshot> -H dotfiles-ci --no-update-lock-file` → nix evaluates `flake.nix` → `hosts/darwin.nix` (PAM, system fish) + `modules/darwin/homebrew.nix` (nix-homebrew setup, Brewfile) + `home/default.nix` tree → activation writes `/etc` via `/etc/static`, installs `~/.nix-profile`, then runs the Home Manager activation which symlinks every target into the store. The one exception is omp's config: a `home.activation` step *copies* it, because omp needs to rewrite it at runtime.
 
 **Argument passing.** `username`, `omp-nix` and `claude-code-nix` reach module heads through `specialArgs` (nix-darwin), `extraSpecialArgs` (Home Manager, at all three call sites) and as bound arguments to `nixosModules.default`. Modules take what they need: `_:` when nothing (`starship`, `atuin`, `direnv`), `{ pkgs, ... }` (`git`, `ssh`), `{ pkgs, lib, ... }` (`dev`, `fish`, `misc`, `mise`, `tmux`), `{ pkgs, lib, claude-code-nix, ... }` (`packages`), `{ pkgs, omp-nix, ... }` (`omp`), `{ username, ... }` (`default`, `standalone`, `hosts/darwin.nix`).
 
@@ -59,8 +59,8 @@ flake.nix  (username, hostname, mkLinuxHome, devTools)
 | Path | Purpose |
 |---|---|
 | `flake.nix` | Inputs, `let` bindings (`username`, `hostname`, `darwinSystems`, `linuxSystems`, `allSystems`, `mkLinuxHome`, `devTools`), all outputs |
-| `hosts/` | Per-machine system config; `darwin.nix` (PAM, system fish, `nix.enable = false`) and `homebrew.nix` (nix-homebrew installation, Homebrew, MAS and policy) |
-| `modules/` | Flake-level modules exported for other flakes; only `nixos.nix` |
+| `hosts/` | Per-machine system config; `darwin.nix` (PAM, system fish, `nix.enable = false`) |
+| `modules/` | Reusable NixOS and nix-darwin system modules; `darwin/homebrew.nix` manages Homebrew, and `darwin/setapp.nix` declares Setapp apps |
 | `home/` | The user configuration: `default.nix` (root), `standalone.nix` (Linux entrypoint), `files/` (verbatim data), `modules/*.nix` |
 | `home/files/starship.toml` | Verbatim Starship config, parsed with `fromTOML` so the TOML shape survives |
 | `.omp/mcp.json` | `uvx mcp-nixos` MCP server for live NixOS/nixpkgs/HM docs |
@@ -106,12 +106,12 @@ just check                  # lint and evaluate every configuration
 just switch                 # preview/reuse exact snapshot + routine activation
 ```
 
-**Setapp:** `homebrew.setappApps` in the local personal JSON is the single declared app list; `hosts/setapp.nix` defines the local option and generates `~/.setapp/bundle` through Home Manager. `tui/internal/setapp` previews only when Setapp and its local catalogue exist, after which the Go rebuild manager reconciles exactly the approved inventory as the configured user following successful macOS activation. A failed install prevents removals; inventory drift aborts. Never replace standalone versions or invoke a broad cleanup against a changed inventory. For unattended removals explicitly set `DOTFILES_CONFIRM_SETAPP_CLEANUP=1` in addition to the existing Brew confirmation. The unofficial CLI uses an older agent on recent Setapp versions; do not activate or download apps in CI.
+**Setapp:** `homebrew.setappApps` in the local personal JSON is the single declared app list; `modules/darwin/setapp.nix` defines the local option and generates `~/.setapp/bundle` through Home Manager. `tui/internal/setapp` previews only when Setapp and its local catalogue exist, after which the Go rebuild manager reconciles exactly the approved inventory as the configured user following successful macOS activation. A failed install prevents removals; inventory drift aborts. Never replace standalone versions or invoke a broad cleanup against a changed inventory. For unattended removals explicitly set `DOTFILES_CONFIRM_SETAPP_CLEANUP=1` in addition to the existing Brew confirmation. The unofficial CLI uses an older agent on recent Setapp versions; do not activate or download apps in CI.
 
 ## Code Conventions & Common Patterns
 
 - **Formatting:** nixfmt (RFC 166) via `nixfmt-tree`, which is also the flake `formatter`, so bare `nix fmt` works and `nix fmt -- --ci` checks. 2-space indent, one attribute per line, trailing `;`. The justfile is formatted by `just --fmt --unstable`.
-- **Comments explain _why_, never _what_.** Every non-obvious option carries an invariant, and several comments record a *measured* fact rather than a belief. Examples worth imitating: why `nix.enable = false` (`hosts/darwin.nix:13`), why `onActivation.cleanup = "zap"` (`hosts/homebrew.nix`), why `enableFishIntegration = false` (`hosts/homebrew.nix`, Home Manager owns the Fish integration; the old byte-identical `environment.etc` check is recorded in history), why `useUserPackages = false` (`flake.nix:100`), why `enableDefaultConfig = false` (`home/modules/ssh.nix:11`).
+- **Comments explain _why_, never _what_.** Every non-obvious option carries an invariant, and several comments record a *measured* fact rather than a belief. Examples worth imitating: why `nix.enable = false` (`hosts/darwin.nix:13`), why `onActivation.cleanup = "zap"` (`modules/darwin/homebrew.nix`), why `enableFishIntegration = false` (`modules/darwin/homebrew.nix`, Home Manager owns the Fish integration; the old byte-identical `environment.etc` check is recorded in history), why `useUserPackages = false` (`flake.nix:100`), why `enableDefaultConfig = false` (`home/modules/ssh.nix:11`).
 - **One owner per target path.** Never declare the same file through two options. Known collisions: `programs.direnv.enableGitIntegration` vs `programs.git.ignores` (both write `~/.config/git/ignore`); `programs.delta` vs manual `core.pager`/`diff.external`; `homebrew.enableFishIntegration` vs `fish.nix`'s own `brew shellenv`. Each is resolved by disabling one side, with the reason in a comment.
 - **Programs go through their Home Manager module** — `programs.fish`, `programs.starship`, `programs.zoxide`, `programs.atuin`, `programs.mise`, `programs.direnv`, `programs.tmux`, `programs.git`, `programs.ssh`, `programs.omp`. Never `xdg.configFile` a path a module already owns, and never list its package in `packages.nix`.
 - **Module head shapes matter to linters.** Modules needing nothing use `_:`; an empty pattern `{ ... }:` is flagged by statix as `empty_pattern`.
@@ -224,7 +224,7 @@ None of these run during activation:
 | GitHub CLI via 1Password | `op plugin init gh` (sourced by `fish/conf.d/op-plugins.fish` if present) |
 | Atuin login | `atuin login` |
 | mise runtimes | `mise install` |
-| App Store apps | sign in to the App Store; IDs are in `hosts/homebrew.nix` |
+| App Store apps | sign in to the App Store; IDs are in the local personal configuration under `homebrew.masApps` |
 | Docker provider | Launch OrbStack (Homebrew cask) once to finish setup; verify `docker context ls` and `docker info` before running DDEV. Client/Buildx/Compose stay Nix-managed; do not delete or migrate the removed runtimes’ VM data automatically. |
 | mackup restore | `mackup restore --force` (new machines only, never during activation) |
 | Setapp apps | install the eight listed in `~/.setapp/bundle` |
