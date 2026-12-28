@@ -27,6 +27,16 @@ else
   configured_host= configured_user=
 fi
 if [[ "$(uname -s)" == Darwin ]]; then
+  # Build only the manager from the exact selected source. On a broken flake,
+  # keep doctor useful: report missing diagnostics rather than aborting.
+  manager_bin=
+  if [[ -n "$configured_host" && -n "$configured_user" ]] &&
+    manager_path=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths "$ref#dotfiles" 2>/dev/null) &&
+    [[ "$manager_path" == /nix/store/* && -x "$manager_path/bin/dotfiles" ]]; then
+    manager_bin="$manager_path/bin/dotfiles"
+  elif [[ -n "$configured_host" && -n "$configured_user" ]]; then
+    warn "Packaged dotfiles manager unavailable; app diagnostics may be incomplete"
+  fi
   if layout=$(bash scripts/check-homebrew-prefix.sh /opt/homebrew); then
     case "$layout" in
       fresh) ok "Homebrew not installed; nix-homebrew will install on switch" ;;
@@ -35,18 +45,18 @@ if [[ "$(uname -s)" == Darwin ]]; then
     esac
   else bad "Homebrew prefix needs manual review before activation"; fi
   if ! bash scripts/prepare-homebrew-taps.sh preview /opt/homebrew; then bad "Homebrew taps need manual review"; fi
-  if [[ -n "$configured_host" && -n "$configured_user" ]] && command -v python3 >/dev/null &&
+  if [[ -n "$configured_host" && -n "$configured_user" ]] && [[ -n "$manager_bin" ]] &&
     setapp_apps=$(nix eval --no-update-lock-file --no-write-lock-file --json "$ref#darwinConfigurations.$configured_host.config.homebrew.setappApps") &&
-    setapp_plan=$(python3 scripts/setapp-sync.py plan "$setapp_apps" --user "$configured_user"); then
+    setapp_plan=$("$manager_bin" _setapp plan "$setapp_apps" --user "$configured_user"); then
     if jq -e '.ready' <<<"$setapp_plan" >/dev/null; then
       ok "Setapp present; $(jq -r '.install | length' <<<"$setapp_plan") installs, $(jq -r '.remove | length' <<<"$setapp_plan") removals pending"
       if [[ ! -x /opt/homebrew/bin/setapp-cli ]]; then warn "Setapp CLI will be installed on switch"; fi
     else warn "Setapp: $(jq -r .reason <<<"$setapp_plan")"; fi
   else bad "Setapp preview unavailable"; fi
   home_cfg="$ref#darwinConfigurations.$configured_host.config.home-manager.users.$configured_user"
-  if [[ -n "$configured_host" && -n "$configured_user" ]] && command -v python3 >/dev/null &&
+  if [[ -n "$configured_host" && -n "$configured_user" ]] && [[ -n "$manager_bin" ]] &&
     vscode_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$home_cfg.home.file.\".config/vscode/nix4vscode-extensions.json\".text") &&
-    vscode_status=$(python3 scripts/vscode-sync.py doctor "$vscode_manifest" --user "$configured_user" --cli /opt/homebrew/bin/code); then
+    vscode_status=$("$manager_bin" _vscode doctor "$vscode_manifest" --user "$configured_user" --cli /opt/homebrew/bin/code); then
     expected=$(jq -er '.editor.expected' <<<"$vscode_status")
     actual=$(jq -r '.editor.actual // empty' <<<"$vscode_status")
     if [[ -z "$actual" ]]; then warn "VS Code CLI absent; Homebrew will install it on switch (expected $expected)"
@@ -82,9 +92,9 @@ if [[ "$(uname -s)" == Darwin ]]; then
     fi
     # Compare declared policy with macOS defaults and the selected profile's
     # saved metadata. Never launch Firefox or print private profile contents.
-    if command -v python3 >/dev/null &&
+    if [[ -n "$manager_bin" ]] &&
       firefox_policy=$(nix eval --no-update-lock-file --no-write-lock-file --json "$home_cfg.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" 2>/dev/null) &&
-      python3 scripts/firefox-doctor.py --home "$HOME" <<<"$firefox_policy"; then
+      "$manager_bin" _firefox-doctor --home "$HOME" <<<"$firefox_policy"; then
       :
     else warn "Firefox policy/profile diagnostics unavailable"; fi
   else bad "Firefox ESR and Betterfox compatibility check failed"; fi

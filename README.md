@@ -65,7 +65,7 @@ Use `just tui` or `nix run --no-update-lock-file .#dotfiles` to open the three m
 - **Backup & Recovery:** generate or import an age key, encrypt, verify or restore a backup.
 - **System:** sync, check, build, preview, switch, diagnose and update.
 
-For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuilds and app reconciliation retain the tested shell/Python safety helpers, and `just doctor` and `just update` remain bootstrap commands if Nix or the lockfile is broken.
+For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuild, Setapp and VS Code reconciliation, and Firefox profile diagnostics live in the Go manager. The rebuild still uses the exact locked source for every app operation. Homebrew activation, private source bootstrap, and other small Nix/system helpers remain separate; `just doctor` and `just update` still work as bootstrap commands if Nix or the lockfile is broken.
 
 Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. Starting the manager never activates the system or commits changes.
 
@@ -164,6 +164,6 @@ Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager
 - [`home/modules/`](home/modules/): shared user configuration.
 - [`modules/nixos.nix`](modules/nixos.nix): reusable NixOS module.
 - [`nix/`](nix/): packaged manager and shared Nix checks.
-- [`tui/`](tui/): the shared Go CLI and TUI.
+- [`tui/`](tui/): the shared Go CLI, TUI and tested internal management packages.
 - [`scripts/`](scripts/) and [`justfile`](justfile): lifecycle safety helpers and compatibility commands.
 - [`tests/`](tests/): isolated regression fixtures and native smoke tests.
