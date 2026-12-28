@@ -97,7 +97,7 @@ jobs:
             --option connect-timeout 15 --option stalled-download-timeout 90 \
             --option download-attempts 3 --max-silent-time 1800 \
             --out-link "$RUNNER_TEMP/nixvim" ".#checks.$SYSTEM.nixvim"
-          bash scripts/smoke-nixvim.sh "$RUNNER_TEMP/nixvim/bin/nvim"
+          bash tests/smoke-nixvim.sh "$RUNNER_TEMP/nixvim/bin/nvim"
 
       - name: Lint and evaluate every configuration
         if: matrix.system == 'x86_64-linux'
@@ -105,7 +105,7 @@ jobs:
 
       - name: Test exact preview and cleanup safety
         if: matrix.system == 'x86_64-linux'
-        run: bash scripts/test-rebuild.sh
+        run: bash tests/test-rebuild.sh
 
       - name: Run isolated Nix-native regression checks
         env:
@@ -154,19 +154,19 @@ jobs:
         shell: bash
         env:
           GENERATION: ${{ steps.home.outputs.generation }}
-        run: bash scripts/smoke-homebrew-taps.sh "$GENERATION"
+        run: bash tests/smoke-homebrew-taps.sh "$GENERATION"
 
       - name: Smoke test the installed Nixvim
         shell: bash
         env:
           NVIM: ${{ steps.home.outputs.nvim }}
-        run: bash scripts/smoke-nixvim.sh "$NVIM"
+        run: bash tests/smoke-nixvim.sh "$NVIM"
 
       - name: Smoke test generated home configuration
         shell: bash
         env:
           GENERATION: ${{ steps.home.outputs.generation }}
-        run: bash scripts/smoke-home.sh "$GENERATION"
+        run: bash tests/smoke-home.sh "$GENERATION"
 
       # Native policy application must be tested on a disposable account,
       # never on a developer's personal Mac or a self-hosted runner.
@@ -175,7 +175,7 @@ jobs:
         timeout-minutes: 12
         env:
           GENERATION: ${{ steps.home.outputs.generation }}
-        run: python3 -B scripts/smoke-firefox-runtime.py "$GENERATION"
+        run: python3 -B tests/smoke-firefox-runtime.py "$GENERATION"
 
       - name: Report remaining build disk space
         if: always()

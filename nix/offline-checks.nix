@@ -23,15 +23,15 @@ let
       [
         ../scripts/check-firefox-addons.py
         ../scripts/firefox-doctor.py
-        ../scripts/smoke-firefox-runtime.py
-        ../scripts/test-firefox-addons.py
-        ../scripts/test-firefox-doctor.py
-        ../scripts/test-firefox-runtime.py
+        ../tests/smoke-firefox-runtime.py
+        ../tests/test-firefox-addons.py
+        ../tests/test-firefox-doctor.py
+        ../tests/test-firefox-runtime.py
       ]
       [
-        "scripts/test-firefox-addons.py"
-        "scripts/test-firefox-doctor.py"
-        "scripts/test-firefox-runtime.py"
+        "tests/test-firefox-addons.py"
+        "tests/test-firefox-doctor.py"
+        "tests/test-firefox-runtime.py"
       ];
 
   lockGroups =
@@ -39,21 +39,21 @@ let
       [
         ../flake.lock
         ../scripts/update-flake-group.py
-        ../scripts/test-update-flake-group.py
+        ../tests/test-update-flake-group.py
       ]
-      [ "scripts/test-update-flake-group.py" ];
+      [ "tests/test-update-flake-group.py" ];
 
   appSync =
     mkCheck "app-sync"
       [
         ../scripts/setapp-sync.py
         ../scripts/vscode-sync.py
-        ../scripts/test-setapp.py
-        ../scripts/test-vscode.py
+        ../tests/test-setapp.py
+        ../tests/test-vscode.py
       ]
       [
-        "scripts/test-setapp.py"
-        "scripts/test-vscode.py"
+        "tests/test-setapp.py"
+        "tests/test-vscode.py"
       ];
 in
 {

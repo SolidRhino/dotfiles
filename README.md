@@ -165,4 +165,5 @@ Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager
 - [`modules/nixos.nix`](modules/nixos.nix): reusable NixOS module.
 - [`nix/`](nix/): packaged manager and shared Nix checks.
 - [`tui/`](tui/): the shared Go CLI and TUI.
-- [`scripts/`](scripts/) and [`justfile`](justfile): lifecycle safety helpers, tests and compatibility commands.
+- [`scripts/`](scripts/) and [`justfile`](justfile): lifecycle safety helpers and compatibility commands.
+- [`tests/`](tests/): isolated regression fixtures and native smoke tests.

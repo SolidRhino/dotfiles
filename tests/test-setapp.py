@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-SCRIPT = Path(__file__).with_name("setapp-sync.py")
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "setapp-sync.py"
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     home = root / "home"

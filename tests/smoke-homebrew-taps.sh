@@ -60,8 +60,8 @@ test "$(jq '.formulae | length' "$state/formulae.json")" = "${#brews[@]}"
 echo "Actual pinned Brew resolved ${#casks[@]} casks and ${#brews[@]} formulae in its isolated immutable tap tree"
 
 # Test exactly the VS Code editor build and VSIX files selected by the lock.
-bash scripts/smoke-vscode.sh \
+bash tests/smoke-vscode.sh \
   "$generation/home-files/.config/vscode/nix4vscode-extensions.json" "$state/casks.json"
 
 # Repeat the inert Setapp reconciliation tests on native macOS.
-python3 scripts/test-setapp.py
+python3 tests/test-setapp.py

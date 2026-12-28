@@ -26,7 +26,7 @@ jq -r '.[]' "$state/setapp.json" > "$state/setapp-expected"
 cmp "$state/setapp-expected" "$state/setapp-bundle"
 nix eval --no-update-lock-file --raw "$cfg.home-manager.users.$username.home.file.\".config/vscode/nix4vscode-extensions.json\".text" > "$state/vscode.json"
 jq -e '(.extensions | length > 0) and (.extensions | map(.id) | unique | length) == (.extensions | length) and any(.extensions[]; .id == "ms-dotnettools.csdevkit")' "$state/vscode.json" >/dev/null
-python3 -B scripts/test-vscode.py
+python3 -B tests/test-vscode.py
 # Test the Firefox module against the actual pinned Betterfox ESR source,
 # including negative cases without installing or evaluating another browser.
 nix eval --no-update-lock-file --impure --json --expr '
@@ -49,7 +49,7 @@ nix eval --no-update-lock-file --impure --json --expr '
   }' | jq -e '.current and .patch and (.mismatched | not) and (.notEsr | not)' >/dev/null
 nix eval --no-update-lock-file --json "$cfg.home-manager.users.$username.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" | jq -e '.DisableAppUpdate and .EnterprisePoliciesEnabled and (.ExtensionSettings | length == 10) and (.ExtensionSettings["nl-NL@dictionaries.addons.mozilla.org"].install_url == "https://addons.mozilla.org/firefox/downloads/latest/woordenboek-nederlands/latest.xpi") and (.PasswordManagerEnabled == false) and (.Preferences["spellchecker.dictionary"].Value == "nl,en-US") and (.Preferences["layout.spellcheckDefault"].Value == 1) and (.Preferences["browser.urlbar.suggest.recentsearches"] == {"Value":false,"Status":"locked"}) and (.Preferences["browser.urlbar.suggest.engines"] == {"Value":false,"Status":"locked"}) and (.RequestedLocales == ["nl","en-US"]) and (.DisplayBookmarksToolbar == "never") and (.AutofillAddressEnabled == false) and (.AutofillCreditCardEnabled == false) and (.Preferences["signon.firefoxRelay.feature"] == {"Value":"disabled","Status":"locked"}) and (.SearchEngines.Default == "Startpage.com") and (.SearchEngines.DefaultPrivate == "Startpage.com") and (.SearchEngines.Add[0].URLTemplate == "https://www.startpage.com/sp/search?query={searchTerms}") and (.SearchEngines.Remove | sort == (["Google","Bing","Perplexity","Wikipedia","Wikipedia (en)","Wikipedia (nl)","Startpage"] | sort)) and (.ExtensionSettings["langpack-nl@firefox.mozilla.org"].installation_mode == "normal_installed") and .DisableTelemetry and .DisableFirefoxStudies and (.SkipTermsOfUse == false) and (."3rdparty".Extensions | keys == ["uBlock0@raymondhill.net"]) and (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite | keys == ["filterLists"]) and (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite.filterLists | length == 14 and index("NLD-0") != null and index("curben-phishing") != null and index("adguard-spyware-url") != null and index("user-filters") != null)' >/dev/null
 echo "Firefox ESR match, patch updates, mismatch rejection and policies verified"
-bash scripts/test-firefox-review.sh
+bash tests/test-firefox-review.sh
 nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
   inherit (c.nix-homebrew) enable user autoMigrate enableRosetta mutableTaps;
   armPrefix = c.nix-homebrew.prefixes."/opt/homebrew".enable;
@@ -145,7 +145,7 @@ PY_CANONICAL
 jq 'del(.schemaVersion)' "$state/fixture/identity.json" > "$state/personal.json"
 chmod 600 "$state/personal.json"
 export DOTFILES_PERSONAL_FILE="$state/personal.json"
-python3 scripts/test-setapp.py
+python3 tests/test-setapp.py
 mkdir -p "$state/fixture/scripts"
 cp scripts/check-homebrew-prefix.sh scripts/prepare-homebrew-taps.sh "$state/fixture/scripts/"
 # Stub only the Setapp script here; its real behavior is tested above.

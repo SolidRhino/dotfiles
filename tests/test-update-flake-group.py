@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 
-script = Path(__file__).with_name("update-flake-group.py")
+script = Path(__file__).resolve().parents[1] / "scripts" / "update-flake-group.py"
 spec = importlib.util.spec_from_file_location("update_flake_group", script)
 groups = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(groups)
