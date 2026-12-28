@@ -76,10 +76,17 @@ if [[ "$(uname -s)" == Darwin ]]; then
       if [[ -f "$user_js" ]] && grep -Eq "version: $(jq -er .esrMajor <<<"$firefox_manifest")(\.[0-9]+)? ESR" "$user_js"; then
         ok "Firefox ESR $actual and Betterfox target the same major"
         if [[ "$(/bin/launchctl getenv MOZ_LEGACY_PROFILES 2>/dev/null || true)" == 1 ]]; then
-          ok "Firefox GUI profile selection configured"
+          ok "Firefox GUI legacy profile environment configured (not a running-profile check)"
         else warn "Firefox GUI profile selection missing; quit Firefox, run launchctl setenv MOZ_LEGACY_PROFILES 1, then reopen"; fi
-      else warn "Firefox ESR present; managed Betterfox profile not yet active"; fi
+      else warn "Firefox ESR present; managed Betterfox user.js not found or does not match the pinned ESR"; fi
     fi
+    # Compare declared policy with macOS defaults and the selected profile's
+    # saved metadata. Never launch Firefox or print private profile contents.
+    if command -v python3 >/dev/null &&
+      firefox_policy=$(nix eval --no-update-lock-file --no-write-lock-file --json "$home_cfg.targets.darwin.defaults.\"org.mozilla.firefox.plist\"" 2>/dev/null) &&
+      python3 scripts/firefox-doctor.py --home "$HOME" <<<"$firefox_policy"; then
+      :
+    else warn "Firefox policy/profile diagnostics unavailable"; fi
   else bad "Firefox ESR and Betterfox compatibility check failed"; fi
   if [[ -x /run/current-system/sw/bin/fish ]]; then fish=/run/current-system/sw/bin/fish; else fish=$(command -v fish || true); warn "Managed system Fish not installed"; fi
   if [[ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then ok "1Password SSH agent socket present"; else warn "1Password SSH agent socket absent"; fi

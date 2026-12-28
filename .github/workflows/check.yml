@@ -108,6 +108,9 @@ jobs:
         run: |
           bash scripts/test-rebuild.sh
           python3 -B scripts/test-update-flake-group.py
+          python3 -B scripts/test-firefox-addons.py
+          python3 -B scripts/test-firefox-doctor.py
+          python3 -B scripts/test-firefox-runtime.py
 
       - name: Test Go dotfiles manager and encrypted restore
         run: nix run --no-update-lock-file --inputs-from . nixpkgs#just -- tui-test
@@ -158,6 +161,15 @@ jobs:
         env:
           GENERATION: ${{ steps.home.outputs.generation }}
         run: bash scripts/smoke-home.sh "$GENERATION"
+
+      # Native policy application must be tested on a disposable account,
+      # never on a developer's personal Mac or a self-hosted runner.
+      - name: Smoke test Firefox runtime with a disposable profile
+        if: matrix.system == 'aarch64-darwin' && runner.environment == 'github-hosted'
+        timeout-minutes: 12
+        env:
+          GENERATION: ${{ steps.home.outputs.generation }}
+        run: python3 -B scripts/smoke-firefox-runtime.py "$GENERATION"
 
       - name: Report remaining build disk space
         if: always()

@@ -172,7 +172,7 @@ update:
 
 # Print the inputs currently locked
 inputs:
-    @nix flake metadata --json | jq -r '.locks.nodes | to_entries[] | select(.key | test("^(nixpkgs|nix-darwin|nix-homebrew|brew-src|brew-tap-.*|home-manager|nixvim|nix4vscode|omp-nix|claude-code-nix)$")) | "\(.key): \(.value.locked.rev[0:7]) \(.value.locked.lastModified | todate)"'
+    @nix flake metadata --json | jq -r '.locks.nodes | to_entries[] | select(.key | test("^(nixpkgs|nix-darwin|nix-homebrew|brew-src|brew-tap-.*|home-manager|nixvim|nix4vscode|firefox-darwin|betterfox|omp-nix|claude-code-nix)$")) | "\(.key): \(.value.locked.rev[0:7]) \(.value.locked.lastModified | todate)"'
 
 # Drop old generations and collect garbage (keeps the last 5 per profile)
 clean:

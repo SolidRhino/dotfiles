@@ -30,8 +30,9 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(set(groups.selected("all", actual)), set(groups.root_inputs(actual)))
         self.assertEqual(groups.selected("omp", actual), ("omp-nix",))
         self.assertIn("nix4vscode", groups.selected("brew", actual))
-        self.assertIn("firefox-darwin", groups.selected("brew", actual))
-        self.assertIn("betterfox", groups.selected("brew", actual))
+        self.assertEqual(groups.selected("firefox", actual), ("firefox-darwin", "betterfox"))
+        self.assertNotIn("firefox-darwin", groups.selected("brew", actual))
+        self.assertNotIn("betterfox", groups.selected("brew", actual))
 
     def test_future_root_requires_explicit_group(self):
         before = lock()
@@ -55,6 +56,19 @@ class GroupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unselected input changed: omp-nix"):
             groups.verify("brew", before, after)
         groups.verify("omp", before, after)
+
+    def test_firefox_pair_is_isolated_from_brew_and_foundation(self):
+        before = lock()
+        after = copy.deepcopy(before)
+        for name in groups.selected("firefox", before):
+            after["nodes"][name]["locked"]["rev"] = f"new-{name}"
+        groups.verify("firefox", before, after)
+        for other_group in ("brew", "foundation"):
+            with self.assertRaisesRegex(ValueError, "Unselected input changed: betterfox"):
+                groups.verify(other_group, before, after)
+        after["nodes"]["brew-tap-core"]["locked"]["rev"] = "new-brew-tap-core"
+        with self.assertRaisesRegex(ValueError, "Unselected input changed: brew-tap-core"):
+            groups.verify("firefox", before, after)
 
     def test_node_rename_is_not_an_update(self):
         before = lock()

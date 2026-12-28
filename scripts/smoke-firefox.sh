@@ -55,19 +55,10 @@ browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
 nl-NL@dictionaries.addons.mozilla.org woordenboek-nederlands
 EXTENSIONS
-# Test the actual official AMO XPI selected by the policy, without installing
-# the add-on or accessing a real browser profile. Bounded retries handle
-# transient download failures; a broken dictionary still fails the check.
-(
-  scratch=$(mktemp -d)
-  trap 'rm -rf "$scratch"' EXIT
-  url=$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:nl-NL@dictionaries.addons.mozilla.org:install_url' "$policies")
-  curl_args=(--fail --silent --show-error --location --proto '=https' --proto-redir '=https'
-    --connect-timeout 10 --max-time 45 --retry 2 --retry-delay 2 --max-filesize 20971520)
-  curl "${curl_args[@]}" -o "$scratch/amo.json" https://addons.mozilla.org/api/v5/addons/addon/woordenboek-nederlands/
-  curl "${curl_args[@]}" -o "$scratch/dictionary.xpi" "$url"
-  python3 scripts/check-firefox-dictionary.py "$version" "$scratch/amo.json" "$scratch/dictionary.xpi"
-)
+# Validate every declared AMO XPI and its actual release hash, identity,
+# compatibility and signing metadata without installing it. Firefox itself
+# enforces the cryptographic signature when the add-on is installed.
+python3 -B scripts/check-firefox-addons.py "$version" "$policies"
 # Mozilla's optimized omni.ja ZIP produces an unzip warning; verify the
 # bundled English dictionary entries independently of the Dutch add-on.
 archive_entries=$(/usr/bin/unzip -Z1 "$app/Contents/Resources/omni.ja" 2>/dev/null || true)
