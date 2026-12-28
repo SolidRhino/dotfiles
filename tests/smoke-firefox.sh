@@ -45,6 +45,30 @@ case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
   true|false) ;;
   *) exit 1 ;;
 esac
+# Check the portable layout and official new-tab sections in the generated plist.
+ /usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  .FirefoxHome == {
+    Search:true, TopSites:false, SponsoredTopSites:false, Highlights:false,
+    Stories:false, SponsoredStories:false, Weather:false, Widgets:{Enabled:false}, Locked:true
+  } and
+  .Preferences["browser.uiCustomization.state"].Status == "user" and
+  (.Preferences["browser.uiCustomization.state"].Value | fromjson |
+    .currentVersion == 24 and
+    (.placements["nav-bar"] | length == (unique | length)) and
+    (.placements["nav-bar"] | .[-4:] == [
+      "unified-extensions-button",
+      "_d634138d-c276-4fc8-924b-40a0ea21d284_-browser-action",
+      "ublock0_raymondhill_net-browser-action",
+      "_116f2aed-395e-42cd-8bf1-1b221519911d_-browser-action"
+    ])) and
+  ([.ExtensionSettings | to_entries[] | select(.value.default_area == "navbar") | .key] | sort) ==
+    (["{d634138d-c276-4fc8-924b-40a0ea21d284}","uBlock0@raymondhill.net",
+      "{116f2aed-395e-42cd-8bf1-1b221519911d}"] | sort) and
+  ([.ExtensionSettings | to_entries[] | select(.value.default_area == "menupanel") | .key] | length == 5)
+' >/dev/null
+# Catch incompatible CustomizableUI state schema updates before applying a layout.
+cui_version=$(/usr/bin/unzip -p "$app/Contents/Resources/omni.ja" moz-src/browser/components/customizableui/CustomizableUI.sys.mjs 2>/dev/null || true)
+grep -Eq '^var kVersion = 24;' <<<"$cui_version"
 # All declared extensions use their stable AMO IDs and official signed update URLs.
 while read -r id slug; do
   test "$(/usr/libexec/PlistBuddy -c "Print :ExtensionSettings:$id:installation_mode" "$policies")" = normal_installed

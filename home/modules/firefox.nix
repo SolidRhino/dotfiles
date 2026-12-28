@@ -22,6 +22,44 @@ let
     else
       null;
   compatible = esrMajor != null && esrMajor == betterfoxMajor;
+  # Stable Firefox add-on IDs, not per-profile UUIDs. The order here is
+  # the left-to-right order of pinned add-ons in the navigation toolbar.
+  pinnedExtensions = [
+    "{d634138d-c276-4fc8-924b-40a0ea21d284}" # 1Password
+    "uBlock0@raymondhill.net"
+    "{116f2aed-395e-42cd-8bf1-1b221519911d}" # Free Game Claimer
+  ];
+  # Firefox's ExtensionCommon.makeWidgetId lowercases the ID and replaces
+  # non-widget characters with underscores; browser actions append this suffix.
+  widgetId =
+    id:
+    "${
+      lib.toLower (builtins.replaceStrings [ "{" "}" "@" "." ] [ "_" "_" "_" "_" ] id)
+    }-browser-action";
+  # Use normal built-in ESR navigation controls and only declare the requested
+  # extension pins. The remaining areas use Firefox defaults. This is a
+  # portable layout, not a copy of a real user profile.
+  toolbarLayout = {
+    # CustomizableUI state format in the pinned Firefox ESR 153 release.
+    currentVersion = 24;
+    newElementCount = 2;
+    dirtyAreaCache = [ "nav-bar" ];
+    placements.nav-bar = [
+      "sidebar-button"
+      "back-button"
+      "forward-button"
+      "stop-reload-button"
+      "home-button"
+      "customizableui-special-spring1"
+      "vertical-spacer"
+      "urlbar-container"
+      "customizableui-special-spring2"
+      "downloads-button"
+      "fxa-toolbar-menu-button"
+      "unified-extensions-button"
+    ]
+    ++ map widgetId pinnedExtensions;
+  };
   checkProfile = pkgs.writeShellScript "check-firefox-profile" (
     builtins.readFile ../../nix/activation/check-firefox-profile.sh
   );
@@ -70,6 +108,18 @@ in
         ];
       };
       DisplayBookmarksToolbar = "never";
+      # Keep the Firefox Home logo/search, without shortcuts or content feeds.
+      FirefoxHome = {
+        Search = true;
+        TopSites = false;
+        SponsoredTopSites = false;
+        Highlights = false;
+        Stories = false;
+        SponsoredStories = false;
+        Weather = false;
+        Widgets.Enabled = false;
+        Locked = true;
+      };
       # 1Password handles these instead of Firefox's native autofill.
       AutofillAddressEnabled = false;
       AutofillCreditCardEnabled = false;
@@ -83,6 +133,12 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
+        # Set, rather than lock, the saved toolbar layout on browser startup.
+        # Firefox must be able to write its customization state during use.
+        "browser.uiCustomization.state" = {
+          Value = builtins.toJSON toolbarLayout;
+          Status = "user";
+        };
         # Mark both languages as understood so Firefox does not show the
         # translation icon for ordinary pages in either language. Use a user
         # preference because Firefox ignores implicit English fallback locales.
@@ -159,10 +215,16 @@ in
       # versions and apply extension security updates independently.
       ExtensionSettings =
         lib.mapAttrs
-          (_: slug: {
-            installation_mode = "normal_installed";
-            install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
-          })
+          (
+            id: slug:
+            {
+              installation_mode = "normal_installed";
+              install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
+            }
+            // lib.optionalAttrs (id != "nl-NL@dictionaries.addons.mozilla.org") {
+              default_area = if builtins.elem id pinnedExtensions then "navbar" else "menupanel";
+            }
+          )
           {
             # English (US) is bundled by Mozilla; OpenTaal supplies Dutch.
             "nl-NL@dictionaries.addons.mozilla.org" = "woordenboek-nederlands";
