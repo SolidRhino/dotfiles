@@ -2,9 +2,29 @@
 # Read-only diagnostics; never list credentials or invoke SSH authentication.
 set -euo pipefail
 failures=0
-ok() { printf 'OK    %s\n' "$*"; }
-warn() { printf 'WARN  %s\n' "$*"; }
-bad() { printf 'FAIL  %s\n' "$*"; failures=$((failures+1)); }
+interactive=false
+color=false
+if [[ -t 1 && "${TERM:-}" != dumb && -z "${CI:-}" ]]; then
+  interactive=true
+  [[ "${NO_COLOR+x}" == x ]] || color=true
+fi
+status() {
+  local level=$1 ansi=$2
+  shift 2
+  if $color; then printf '\033[%sm%-5s\033[0m %s\n' "$ansi" "$level" "$*"
+  else printf '%-5s %s\n' "$level" "$*"; fi
+}
+section() {
+  if $interactive; then
+    printf '\n'
+    if $color; then printf '\033[1;95m%s\033[0m\n' "$*"
+    else printf '%s\n' "$*"; fi
+  fi
+}
+ok() { status OK '1;92' "$*"; }
+warn() { status WARN '1;93' "$*"; }
+bad() { status FAIL '1;91' "$*"; failures=$((failures+1)); }
+section "SYSTEM DIAGNOSTICS"
 for tool in nix git jq just; do
   if command -v "$tool" >/dev/null; then ok "$tool present"; else bad "$tool missing"; fi
 done
@@ -37,6 +57,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   elif [[ -n "$configured_host" && -n "$configured_user" ]]; then
     warn "Packaged dotfiles manager unavailable; app diagnostics may be incomplete"
   fi
+  section "HOMEBREW & SETAPP"
   if layout=$(bash nix/activation/check-homebrew-prefix.sh /opt/homebrew); then
     case "$layout" in
       fresh) ok "Homebrew not installed; nix-homebrew will install on switch" ;;
@@ -53,6 +74,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
       if [[ ! -x /opt/homebrew/bin/setapp-cli ]]; then warn "Setapp CLI will be installed on switch"; fi
     else warn "Setapp: $(jq -r .reason <<<"$setapp_plan")"; fi
   else bad "Setapp preview unavailable"; fi
+  section "VISUAL STUDIO CODE"
   home_cfg="$ref#darwinConfigurations.$configured_host.config.home-manager.users.$configured_user"
   if [[ -n "$configured_host" && -n "$configured_user" ]] && [[ -n "$manager_bin" ]] &&
     vscode_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$home_cfg.home.file.\".config/vscode/nix4vscode-extensions.json\".text") &&
@@ -72,6 +94,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
       )
     fi
   else bad "VS Code doctor preview unavailable"; fi
+  section "FIREFOX"
   if [[ -n "$configured_host" && -n "$configured_user" ]] &&
     firefox_manifest=$(nix eval --no-update-lock-file --no-write-lock-file --raw "$home_cfg.home.file.\".config/dotfiles/firefox.json\".text") &&
     jq -e '.esrMajor != null and .esrMajor == .betterfoxMajor' <<<"$firefox_manifest" >/dev/null; then
@@ -98,10 +121,12 @@ if [[ "$(uname -s)" == Darwin ]]; then
       :
     else warn "Firefox policy/profile diagnostics unavailable"; fi
   else bad "Firefox ESR and Betterfox compatibility check failed"; fi
+  section "IDENTITY & SHELL"
   if [[ -x /run/current-system/sw/bin/fish ]]; then fish=/run/current-system/sw/bin/fish; else fish=$(command -v fish || true); warn "Managed system Fish not installed"; fi
   if [[ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then ok "1Password SSH agent socket present"; else warn "1Password SSH agent socket absent"; fi
   if [[ -n "$configured_host" && "$(scutil --get LocalHostName 2>/dev/null || true)" == "$configured_host" ]]; then ok "Configured Mac hostname"; else warn "Mac hostname differs from personal configuration"; fi
 else
+  section "IDENTITY & SHELL"
   fish=$(command -v fish || true)
   if [[ -n "${SSH_AUTH_SOCK:-}" && -S "$SSH_AUTH_SOCK" ]]; then ok "SSH agent socket present"; else warn "SSH agent socket absent"; fi
 fi
@@ -124,4 +149,9 @@ if [[ -n "$fish" && -x "$fish" ]]; then
 else bad "Fish missing"; fi
 if command -v mise >/dev/null; then ok "mise present (runtime versions remain project-managed)"; else warn "mise not installed yet"; fi
 if [[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml" ]]; then ok "mise config present"; else warn "mise config absent"; fi
+if $interactive; then
+  section "RESULT"
+  if [[ "$failures" -gt 0 ]]; then status FAIL '1;91' "$failures blocking check(s); review the failures above."
+  else status OK '1;92' "No blocking failures reported; review any warnings above."; fi
+fi
 if [[ "$failures" -gt 0 ]]; then exit 1; fi

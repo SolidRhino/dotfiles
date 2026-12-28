@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SolidRhino/dotfiles/tui/internal/plistread"
+	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
 )
 
 // Ordered public labels are intentionally the only per-addon output.
@@ -46,7 +47,7 @@ type reporter struct {
 
 func (r *reporter) report(level, message string) {
 	if r.err == nil {
-		_, r.err = fmt.Fprintf(r.out, "%-5s Firefox %s\n", level, message)
+		_, r.err = fmt.Fprintf(r.out, "%s Firefox %s\n", presentation.ForWriter(r.out).Status(level), message)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -233,7 +234,7 @@ func (s snapshot) brewPreview() error {
 	default:
 		return fmt.Errorf("Unexpected Homebrew layout: %s", layout)
 	}
-	fmt.Fprintln(s.r.out, "Homebrew cleanup preview (no packages or preferences removed):")
+	fmt.Fprintln(s.r.out, presentation.Heading(s.r.out, "Homebrew cleanup preview (no packages or preferences removed):"))
 	// Never attach a terminal to the cleanup preview: brew can prompt even
 	// without --force. Nil stdin is /dev/null, and both outputs are captured
 	// into a common buffer. Never use --force, --install or --zap here.
@@ -302,16 +303,16 @@ func (s snapshot) appPreview() (appPlans, error) {
 	if err = json.Unmarshal([]byte(p.setappRaw), &p.setapp); err != nil || p.setapp.Ready == nil {
 		return p, errors.New("Invalid Setapp preview")
 	}
-	fmt.Fprintln(s.r.out, "Setapp preview (no apps installed or removed):")
+	fmt.Fprintln(s.r.out, presentation.Heading(s.r.out, "Setapp preview (no apps installed or removed):"))
 	if *p.setapp.Ready {
 		if p.setapp.Install == nil || p.setapp.Remove == nil {
 			return p, errors.New("Invalid Setapp preview")
 		}
 		for _, x := range p.setapp.Install {
-			fmt.Fprintln(s.r.out, "Would install: "+x)
+			fmt.Fprintln(s.r.out, presentation.ForWriter(s.r.out).Success("Would install: ")+x)
 		}
 		for _, x := range p.setapp.Remove {
-			fmt.Fprintln(s.r.out, "Would remove: "+x)
+			fmt.Fprintln(s.r.out, presentation.ForWriter(s.r.out).Warning("Would remove: ")+x)
 		}
 		if len(p.setapp.Install)+len(p.setapp.Remove) == 0 {
 			fmt.Fprintln(s.r.out, "Declared apps already match.")
@@ -338,7 +339,7 @@ func (s snapshot) appPreview() (appPlans, error) {
 	if err = json.Unmarshal([]byte(p.vscodeRaw), &p.vscode); err != nil || p.vscode.Install == nil || p.vscode.Remove == nil {
 		return p, errors.New("Invalid VS Code preview")
 	}
-	fmt.Fprintln(s.r.out, "VS Code extension preview (no extensions installed or removed):")
+	fmt.Fprintln(s.r.out, presentation.Heading(s.r.out, "VS Code extension preview (no extensions installed or removed):"))
 	for _, x := range p.vscode.Install {
 		if x.ID == "" || x.To == "" {
 			return p, errors.New("Invalid VS Code preview")
@@ -350,7 +351,7 @@ func (s snapshot) appPreview() (appPlans, error) {
 		fmt.Fprintln(s.r.out, msg)
 	}
 	for _, x := range p.vscode.Remove {
-		fmt.Fprintln(s.r.out, "Would remove: "+x)
+		fmt.Fprintln(s.r.out, presentation.ForWriter(s.r.out).Warning("Would remove: ")+x)
 	}
 	if len(p.vscode.Install)+len(p.vscode.Remove) == 0 {
 		fmt.Fprintln(s.r.out, "Pinned extensions already match.")
@@ -383,7 +384,7 @@ func (s snapshot) preview(plan string) (appPlans, error) {
 	if err := removePlan(plan); err != nil {
 		return appPlans{}, err
 	}
-	fmt.Fprintln(s.r.out, "Previewing immutable source "+s.path)
+	fmt.Fprintln(s.r.out, presentation.Heading(s.r.out, "Previewing immutable source ")+s.path)
 	if err := s.nh("switch", "--dry"); err != nil {
 		return appPlans{}, err
 	}
@@ -419,7 +420,7 @@ func (s snapshot) confirm(p appPlans) error {
 	if !r.tty(r.in) {
 		return errors.New(consentError)
 	}
-	fmt.Fprint(r.out, "Activate this exact configuration (including Homebrew zap and previewed Setapp and VS Code changes)? [y/N] ")
+	fmt.Fprint(r.out, presentation.ForWriter(r.out).Warning("Activate this exact configuration (including Homebrew zap and previewed Setapp and VS Code changes)? [y/N] "))
 	answer, err := bufio.NewReader(r.in).ReadString('\n')
 	answer = strings.TrimSpace(answer)
 	if err != nil || (!strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes")) {

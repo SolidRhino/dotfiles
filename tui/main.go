@@ -9,9 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
+	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -20,17 +20,17 @@ type entry struct {
 	confirm               bool
 }
 type section struct {
-	title   string
-	entries []entry
+	title, detail string
+	entries       []entry
 }
 
 var sections = []section{
-	{"Configuration", []entry{
+	{"Configuration", "Manage your local identity and declared applications.", []entry{
 		{"Machine overview", "Local host, platform, personal file and encrypted backups", "machines", false},
 		{"Edit personal configuration", "Edit identity and app inventory; validate without Git plaintext", "edit", true},
 		{"Declared app inventory", "Show Homebrew, Setapp and App Store declarations", "apps", false},
 	}},
-	{"Backup & Recovery", []entry{
+	{"Backup & Recovery", "Protect and restore encrypted configuration and Firefox exports.", []entry{
 		{"Key status and public recipient", "Show only the public key, never the private key", "key-status", false},
 		{"Generate local key", "Create an age key outside Git; never replace one", "key-generate", true},
 		{"Import recovery key", "Import from a local private file; no password manager dependency", "key-import", true},
@@ -40,7 +40,7 @@ var sections = []section{
 		{"Back up Firefox add-on settings", "Encrypt browser add-on exports separately from identity", "firefox-backup", true},
 		{"Restore Firefox add-on settings", "Restore private exports for import in Firefox", "firefox-restore", true},
 	}},
-	{"System", []entry{
+	{"System", "Build, preview, activate and diagnose your system.", []entry{
 		{"Check configuration", "Lint and evaluate the public fixture", "check", false},
 		{"Sync from upstream", "Existing guarded fast-forward", "sync", true},
 		{"Build", "Build only, without activating", "build", false},
@@ -60,14 +60,17 @@ type model struct {
 	group, cursor int
 	confirm       bool
 	status        string
-	summary       string
+	summary       statusSummary
+	style         presentation.Style
 	width, height int
 	backupChoices []string
 	backupCursor  int
 	backupLabel   string
 }
 
-func summary(root string) string {
+type statusSummary struct{ personal, key, backups string }
+
+func summary(root string) statusSummary {
 	fileStatus := func(path string, err error) string {
 		if err != nil {
 			return "invalid path"
@@ -87,7 +90,7 @@ func summary(root string) string {
 	if ne == nil {
 		backups = fmt.Sprint(len(names))
 	}
-	return fmt.Sprintf("Personal: %s  |  Age key: %s  |  Backups: %s", fileStatus(p, pe), fileStatus(k, ke), backups)
+	return statusSummary{fileStatus(p, pe), fileStatus(k, ke), backups}
 }
 
 type finished struct{ err error }
@@ -97,7 +100,7 @@ func (m model) items() []entry {
 	if m.group < 0 {
 		out := make([]entry, 0, len(sections))
 		for _, s := range sections {
-			out = append(out, entry{title: s.title})
+			out = append(out, entry{title: s.title, detail: s.detail})
 		}
 		return out
 	}
@@ -211,61 +214,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
-func (m model) View() string {
-	var b strings.Builder
-	label := "Main menu"
-	if m.group >= 0 {
-		label = sections[m.group].title
-	}
-	items := m.items()
-	cursor := m.cursor
-	picking := len(m.backupChoices) > 0
-	if picking {
-		label = items[m.cursor].title + " — choose a backup"
-		items = make([]entry, 0, len(m.backupChoices))
-		for _, name := range m.backupChoices {
-			items = append(items, entry{title: name})
-		}
-		cursor = m.backupCursor
-	}
-	fmt.Fprintf(&b, "\n  DOTFILES MANAGER  |  %s/%s\n  %s\n  %s\n\n", runtime.GOOS, runtime.GOARCH, m.summary, label)
-	max := len(items)
-	if m.height > 0 && max > m.height-10 {
-		max = m.height - 10
-		if max < 1 {
-			max = 1
-		}
-	}
-	start := 0
-	if cursor >= max {
-		start = cursor - max + 1
-	}
-	for i := start; i < len(items) && i < start+max; i++ {
-		mark := "  "
-		if i == cursor {
-			mark = "> "
-		}
-		fmt.Fprintf(&b, "  %s%s\n", mark, items[i].title)
-	}
-	if m.group >= 0 && !picking {
-		fmt.Fprintf(&b, "\n  %s\n", items[m.cursor].detail)
-	}
-	if m.confirm {
-		target := items[m.cursor].title
-		if m.backupLabel != "" {
-			target += " (" + m.backupLabel + ")"
-		}
-		fmt.Fprintf(&b, "\n  Confirm %s? [y/N]\n", target)
-	} else if picking {
-		fmt.Fprint(&b, "\n  ↑/↓ or j/k  Enter select  Esc cancel\n")
-	} else {
-		fmt.Fprint(&b, "\n  ↑/↓ or j/k  Enter select  Esc back  q quit\n")
-	}
-	if m.status != "" {
-		fmt.Fprintf(&b, "  %s\n", m.status)
-	}
-	return b.String()
-}
 
 type console struct {
 	in  *bufio.Reader
@@ -273,7 +221,7 @@ type console struct {
 }
 
 func (c console) ask(message string) (string, error) {
-	fmt.Fprint(c.out, message)
+	fmt.Fprint(c.out, presentation.ForWriter(c.out).Accent(message))
 	s, err := c.in.ReadString('\n')
 	if err != nil {
 		return "", err
@@ -329,7 +277,7 @@ func usage(out io.Writer) {
 	fmt.Fprintln(out, "Usage: dotfiles [--repo PATH] [COMMAND] [--backup LABEL]")
 	fmt.Fprintln(out, "       With no command, open the interactive manager (or use tui).")
 	for _, section := range sections {
-		fmt.Fprintln(out, "\n"+section.title+":")
+		fmt.Fprintln(out, "\n"+presentation.Heading(out, section.title+":"))
 		for _, action := range section.entries {
 			fmt.Fprintf(out, "  %-17s %s\n", action.action, action.detail)
 		}
@@ -415,7 +363,7 @@ func main() {
 		c := console{bufio.NewReader(os.Stdin), os.Stdout}
 		err = runActionMode(root, opts.action, opts.backup, c, opts.menu)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Error:", err)
+			fmt.Fprintln(os.Stderr, presentation.ForWriter(os.Stderr).Error("Error:"), err)
 		}
 		if opts.menu {
 			_, _ = c.ask("\nPress Enter to return to the menu… ")
@@ -434,7 +382,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if _, err = tea.NewProgram(model{root: root, self: self, group: -1, summary: summary(root)}).Run(); err != nil {
+	if _, err = tea.NewProgram(model{root: root, self: self, group: -1, summary: summary(root), style: presentation.ForWriter(os.Stdout)}).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
