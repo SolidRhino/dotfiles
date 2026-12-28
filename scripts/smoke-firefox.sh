@@ -29,6 +29,12 @@ for pref in browser.crashReports.unsubmittedCheck.autoSubmit2 browser.crashRepor
   test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Value" "$policies")" = false
   test "$(/usr/libexec/PlistBuddy -c "Print :Preferences:$pref:Status" "$policies")" = locked
 done
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Value' "$policies")" = disabled
+test "$(/usr/libexec/PlistBuddy -c 'Print :Preferences:signon.firefoxRelay.feature:Status' "$policies")" = locked
+test "$(/usr/libexec/PlistBuddy -c 'Print :DisplayBookmarksToolbar' "$policies")" = never
+for key in AutofillAddressEnabled AutofillCreditCardEnabled; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$policies")" = false
+done
 test -z "$(/usr/libexec/PlistBuddy -c 'Print :OverrideFirstRunPage' "$policies")"
 case "$(/usr/libexec/PlistBuddy -c 'Print :SkipTermsOfUse' "$policies")" in
   true|false) ;;
@@ -48,6 +54,19 @@ deArrow@ajay.app dearrow
 browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
 EXTENSIONS
+# Home Manager obtains the Dutch language pack for the exact ESR build.
+test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:0' "$policies")" = nl
+test "$(/usr/libexec/PlistBuddy -c 'Print :RequestedLocales:1' "$policies")" = en-US
+test "$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:langpack-nl@firefox.mozilla.org:installation_mode' "$policies")" = normal_installed
+test "$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:langpack-nl@firefox.mozilla.org:install_url' "$policies")" = "https://releases.mozilla.org/pub/firefox/releases/$version/linux-x86_64/xpi/nl.xpi"
+# Preserve other user search engines; only hide the requested built-ins and
+# the redundant regional Startpage entry.
+ /usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  .SearchEngines |
+    .Default == "Startpage.com" and .DefaultPrivate == "Startpage.com" and
+    .Add == [{"Name":"Startpage.com","URLTemplate":"https://www.startpage.com/sp/search?query={searchTerms}","Method":"GET","Alias":"@sp"}] and
+    (.Remove | sort) == (["Google","Bing","Perplexity","Wikipedia","Wikipedia (en)","Wikipedia (nl)","Startpage"] | sort)
+' >/dev/null
 # Only public filter subscriptions are managed; never lock private rules or IDs.
 # Parse the generated plist to ensure Firefox receives an array of strings.
 /usr/bin/plutil -convert json -o - "$policies" | jq -e '

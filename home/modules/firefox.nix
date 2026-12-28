@@ -39,7 +39,40 @@ in
     package = firefox;
     # The unmodified Mozilla-signed app uses the normal Firefox data directory.
     configPath = "Library/Application Support/Firefox";
+    # Home Manager selects the signed language pack for this exact ESR release.
+    languagePacks = [ "nl" ];
     policies = {
+      RequestedLocales = [
+        "nl"
+        "en-US"
+      ];
+      # A distinct name avoids collisions with Firefox's region-dependent
+      # built-in Startpage engine. Use the official direct search URL.
+      SearchEngines = {
+        Add = [
+          {
+            Name = "Startpage.com";
+            URLTemplate = "https://www.startpage.com/sp/search?query={searchTerms}";
+            Method = "GET";
+            Alias = "@sp";
+          }
+        ];
+        Default = "Startpage.com";
+        DefaultPrivate = "Startpage.com";
+        Remove = [
+          "Google"
+          "Bing"
+          "Perplexity"
+          "Wikipedia"
+          "Wikipedia (en)"
+          "Wikipedia (nl)"
+          "Startpage"
+        ];
+      };
+      DisplayBookmarksToolbar = "never";
+      # 1Password handles these instead of Firefox's native autofill.
+      AutofillAddressEnabled = false;
+      AutofillCreditCardEnabled = false;
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
@@ -48,6 +81,11 @@ in
       # Accepting Terms of Use is a personal decision, never the public default.
       SkipTermsOfUse = identity.firefox.skipTermsOfUse or false;
       Preferences = {
+        # Disable Firefox Relay integration and prevent enabling it in the UI.
+        "signon.firefoxRelay.feature" = {
+          Value = "disabled";
+          Status = "locked";
+        };
         "browser.crashReports.unsubmittedCheck.autoSubmit2" = {
           Value = false;
           Status = "locked";
