@@ -38,11 +38,11 @@ let
     }-browser-action";
   # Use normal built-in ESR navigation controls and only declare the requested
   # extension pins. The remaining areas use Firefox defaults. This is a
-  # portable layout, not a copy of a real user profile.
+  # portable layout, not a copy of a real user profile. Omit flexible springs
+  # so the address bar can use the available width.
   toolbarLayout = {
     # CustomizableUI state format in the pinned Firefox ESR 153 release.
     currentVersion = 24;
-    newElementCount = 2;
     dirtyAreaCache = [ "nav-bar" ];
     placements.nav-bar = [
       "sidebar-button"
@@ -50,10 +50,8 @@ let
       "forward-button"
       "stop-reload-button"
       "home-button"
-      "customizableui-special-spring1"
       "vertical-spacer"
       "urlbar-container"
-      "customizableui-special-spring2"
       "downloads-button"
       "fxa-toolbar-menu-button"
       "unified-extensions-button"

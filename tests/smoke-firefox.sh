@@ -55,6 +55,7 @@ esac
   (.Preferences["browser.uiCustomization.state"].Value | fromjson |
     .currentVersion == 24 and
     (.placements["nav-bar"] | length == (unique | length)) and
+    (.placements["nav-bar"] | all(.[]; startswith("customizableui-special-spring") | not)) and
     (.placements["nav-bar"] | .[-4:] == [
       "unified-extensions-button",
       "_d634138d-c276-4fc8-924b-40a0ea21d284_-browser-action",
