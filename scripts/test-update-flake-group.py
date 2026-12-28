@@ -30,6 +30,7 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(set(groups.selected("all", actual)), set(groups.root_inputs(actual)))
         self.assertEqual(groups.selected("omp", actual), ("omp-nix",))
         self.assertIn("nix4vscode", groups.selected("brew", actual))
+        self.assertIn("flake-parts", groups.selected("foundation", actual))
         self.assertEqual(groups.selected("firefox", actual), ("firefox-darwin", "betterfox"))
         self.assertNotIn("firefox-darwin", groups.selected("brew", actual))
         self.assertNotIn("betterfox", groups.selected("brew", actual))
@@ -48,6 +49,15 @@ class GroupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unselected input changed: nixpkgs"):
             groups.verify("omp", before, after)
         groups.verify("all", before, after)
+
+    def test_flake_parts_is_foundation_only(self):
+        before = lock()
+        after = copy.deepcopy(before)
+        after["nodes"]["flake-parts"]["locked"]["rev"] = "new-flake-parts"
+        groups.verify("foundation", before, after)
+        for group in ("brew", "firefox", "omp", "claude"):
+            with self.assertRaisesRegex(ValueError, "Unselected input changed: flake-parts"):
+                groups.verify(group, before, after)
 
     def test_transitive_drift(self):
         before = lock()

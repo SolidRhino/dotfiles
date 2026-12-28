@@ -17,8 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
     applications.mkdir()
     cli = root / "setapp-cli"
     log = root / "log"
-    cli.write_text("""#!/usr/bin/env python3
-import os, pathlib, sys
+    cli.write_text(f"#!{sys.executable}\n" + """import os, pathlib, sys
 root = pathlib.Path(os.environ["FIXTURE_APPS"])
 verb, name = sys.argv[1], sys.argv[-1]
 assert sys.argv[2] == "--setapp-path"

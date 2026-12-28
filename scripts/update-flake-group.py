@@ -7,7 +7,7 @@ import sys
 
 
 GROUPS = {
-    "foundation": ("nixpkgs", "home-manager", "nix-darwin", "nixvim"),
+    "foundation": ("nixpkgs", "flake-parts", "home-manager", "nix-darwin", "nixvim"),
     "brew": (
         "nix-homebrew",
         "brew-tap-core",
