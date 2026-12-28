@@ -63,8 +63,11 @@ PROBE = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-  const search = await Services.search.getDefault();
-  const privateSearch = await Services.search.getDefaultPrivate();
+  // ESR uses the same exported SearchService module as the SearchEngines
+  // enterprise policy; the former Services.search singleton is absent.
+  const { SearchService } = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+  const search = await SearchService.getDefault();
+  const privateSearch = await SearchService.getDefaultPrivate();
   const langpack = await AddonManager.getAddonByID("langpack-nl@firefox.mozilla.org");
   const prefixes = ["Enterprise Policies", "PolicySchemaValidator", "Policies",
     "WindowsGPOParser", "Enterprise Policies Child", "BookmarksPolicies",
