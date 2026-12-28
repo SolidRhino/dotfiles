@@ -215,11 +215,11 @@ func (s snapshot) brewPreview() error {
 	if err != nil {
 		return err
 	}
-	layout, err := s.r.output("bash", filepath.Join(s.path, "scripts", "check-homebrew-prefix.sh"), prefix)
+	layout, err := s.r.output("bash", filepath.Join(s.path, "nix", "activation", "check-homebrew-prefix.sh"), prefix)
 	if err != nil {
 		return err
 	}
-	if err = s.r.execute(command{name: "bash", args: []string{filepath.Join(s.path, "scripts", "prepare-homebrew-taps.sh"), "preview", prefix}, env: s.r.env, out: s.r.out, stderr: s.r.stderr}); err != nil {
+	if err = s.r.execute(command{name: "bash", args: []string{filepath.Join(s.path, "nix", "activation", "prepare-homebrew-taps.sh"), "preview", prefix}, env: s.r.env, out: s.r.out, stderr: s.r.stderr}); err != nil {
 		return err
 	}
 	switch layout {
