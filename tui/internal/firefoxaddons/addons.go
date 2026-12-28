@@ -260,6 +260,13 @@ func check(esr string, data []byte, out io.Writer, fetch fetcher) error {
 		if !ok {
 			return fmt.Errorf("%s: invalid policy", id)
 		}
+		// The wildcard is the default policy, not an installed add-on.
+		if id == "*" {
+			if p["installation_mode"] != "blocked" || p["install_url"] != nil {
+				return errors.New("unexpected wildcard extension policy")
+			}
+			continue
+		}
 		url, _ := p["install_url"].(string)
 		if id == langpackID {
 			release := "https://releases.mozilla.org/pub/firefox/releases/" + esr

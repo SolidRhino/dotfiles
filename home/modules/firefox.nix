@@ -22,6 +22,11 @@ let
     else
       null;
   compatible = esrMajor != null && esrMajor == betterfoxMajor;
+  # These add-ons provide the main password manager and content blocker.
+  requiredExtensions = [
+    "{d634138d-c276-4fc8-924b-40a0ea21d284}"
+    "uBlock0@raymondhill.net"
+  ];
   # Stable Firefox add-on IDs, not per-profile UUIDs. The order here is
   # the left-to-right order of pinned add-ons in the navigation toolbar.
   pinnedExtensions = [
@@ -124,6 +129,18 @@ in
       PasswordManagerEnabled = false;
       DisableAppUpdate = true; # Nix owns browser updates.
       DisableAccounts = true; # Hide the Mozilla account UI and disable Sync.
+      # Keep on-device translations available for other languages while
+      # blocking the remaining built-in AI features (including future defaults).
+      AIControls = {
+        Default = {
+          Value = "blocked";
+          Locked = true;
+        };
+        Translations = {
+          Value = "available";
+          Locked = true;
+        };
+      };
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
       OverrideFirstRunPage = "";
@@ -211,12 +228,18 @@ in
       ];
       # Declare the extension IDs but let Firefox select signed compatible
       # versions and apply extension security updates independently.
-      ExtensionSettings =
+      # An undeclared profile add-on can be uninstalled by this policy.
+      # Keep the built-in Firefox components and the explicitly managed language pack.
+      ExtensionSettings = {
+        "*".installation_mode = "blocked";
+      }
+      //
         lib.mapAttrs
           (
             id: slug:
             {
-              installation_mode = "normal_installed";
+              installation_mode =
+                if builtins.elem id requiredExtensions then "force_installed" else "normal_installed";
               install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
             }
             // lib.optionalAttrs (id != "nl-NL@dictionaries.addons.mozilla.org") {
