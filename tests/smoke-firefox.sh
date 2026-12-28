@@ -73,6 +73,7 @@ grep -Eq '^var kVersion = 24;' <<<"$cui_version"
 # Only the declared add-ons can be installed. Keep the local translation
 # exception explicit so Betterfox's AI default does not disable other languages.
  /usr/bin/plutil -convert json -o - "$policies" | jq -e '
+  .DNSOverHTTPS == {Enabled:false,Locked:true} and
   .AIControls == {Default:{Value:"blocked",Locked:true},Translations:{Value:"available",Locked:true}} and
   .ExtensionSettings["*"] == {installation_mode:"blocked"} and
   ([.ExtensionSettings | to_entries[] | select(.value.installation_mode == "force_installed") | .key] | sort) ==

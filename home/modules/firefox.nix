@@ -141,6 +141,11 @@ in
           Locked = true;
         };
       };
+      # Use the operating system's resolver, including its DNS or VPN settings.
+      DNSOverHTTPS = {
+        Enabled = false;
+        Locked = true;
+      };
       DisableTelemetry = true;
       DisableFirefoxStudies = true;
       OverrideFirstRunPage = "";
