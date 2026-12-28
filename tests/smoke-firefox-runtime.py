@@ -132,6 +132,8 @@ const done = arguments[arguments.length - 1];
     toolbarOrder: JSON.stringify(navbarExtensions) === JSON.stringify(pinWidgets),
     noFlexibleSpaces: !nav.some(id => id.startsWith("customizableui-special-spring")),
     pinnedAddonsActive: pinnedAddons.every(addon => !!addon?.isActive),
+    systemDnsLocked: Services.prefs.prefIsLocked("network.trr.mode") &&
+      Services.prefs.getIntPref("network.trr.mode") === 5,
     aiControlsLocked: Services.prefs.prefIsLocked("browser.ai.control.default") &&
       Services.prefs.getStringPref("browser.ai.control.default") === "blocked" &&
       Services.prefs.prefIsLocked("browser.ai.control.translations") &&
@@ -198,6 +200,7 @@ def run_browser(app, profile, port, log, expected):
                 require(not result["errors"], f"Enterprise policy errors: {result['errors']}")
                 require(result["telemetryLocked"] and result["relayLocked"], "Expected locked preferences not enforced")
                 require(result["accountsLocked"], "Mozilla account policy is not locked")
+                require(result["systemDnsLocked"], "Firefox DNS over HTTPS is not locked off")
                 require(result["aiControlsLocked"], "AI controls or local translation exception not enforced")
                 require(result["newTabLayout"], "Firefox Home layout policy is not enforced")
                 require(result["translationExclusionsLocked"] and result["excludedLanguages"],
