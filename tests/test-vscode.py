@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 
-spec = importlib.util.spec_from_file_location("vscode_sync", Path(__file__).with_name("vscode-sync.py"))
+spec = importlib.util.spec_from_file_location("vscode_sync", Path(__file__).resolve().parents[1] / "scripts" / "vscode-sync.py")
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 PIN = "/nix/store/" + "a" * 32 + "-keep.vsix"

@@ -9,7 +9,7 @@ import zipfile
 
 
 spec = importlib.util.spec_from_file_location(
-    "check_firefox_addons", Path(__file__).with_name("check-firefox-addons.py")
+    "check_firefox_addons", Path(__file__).resolve().parents[1] / "scripts" / "check-firefox-addons.py"
 )
 addons = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(addons)

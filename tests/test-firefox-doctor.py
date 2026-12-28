@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).with_name('firefox-doctor.py').resolve()
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'firefox-doctor.py'
 PRIVATE = 'PRIVATE-DO-NOT-PRINT'
 
 
