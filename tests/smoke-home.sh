@@ -38,8 +38,16 @@ if fixture + "/" not in variables:
 session.write_text(variables.replace(fixture + "/", home + "/"))
 config.write_text(text.replace(f"source {sources[0]}", f'source "{session}"').replace(fixture + "/", home + "/"))
 PY_FIXTURE
-env -i HOME="$HOME" USER="$(id -un)" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" TERM="$TERM" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g'
+# Mise must see the fixture's global config, not the actual account's home or
+# parent directories. Copy only the generated config and start Fish in scratch.
+mkdir -p "$XDG_CONFIG_HOME/mise"
+install -m 600 "$files/.config/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.toml"
+(
+  cd "$HOME"
+  env -i HOME="$HOME" USER="$(id -un)" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" TERM="$TERM" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    MISE_GLOBAL_CONFIG_FILE="$XDG_CONFIG_HOME/mise/config.toml" \
+    "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g'
+)
 echo "Fish startup and PATH OK"
 
 if [[ "$(uname -s)" == Darwin ]]; then

@@ -32,7 +32,7 @@ sed -e "s|/opt/homebrew|$prefix|g" -e "s|$brew_wrapper|$prefix/bin/brew|g" "$bre
 chmod +x "$prefix/bin/brew"
 # Ignore settings from an interactive Homebrew shell (including custom cache,
 # log and configuration paths); only the temporary prefix may be used.
-while IFS= read -r name; do unset "$name"; done < <(compgen -v HOMEBREW_ || true)
+for name in "${!HOMEBREW_@}"; do unset "$name"; done
 export HOME="$state/home" XDG_CONFIG_HOME="$state/config"
 export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache"
 export HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1
