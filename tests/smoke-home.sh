@@ -16,7 +16,28 @@ mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CAC
 ln -s "$generation/home-path" "$HOME/.nix-profile"
 ln -s "$XDG_CONFIG_HOME" "$HOME/.config"
 mkdir -p "$XDG_CONFIG_HOME/fish"
-install -m 644 "$files/.config/fish/config.fish" "$XDG_CONFIG_HOME/fish/config.fish"
+# Home Manager emits absolute XDG paths for the fictitious CI account. Copy
+# both generated Fish files and relocate just that fixture home into scratch;
+# otherwise mise and other startup hooks may write outside the isolated HOME.
+if [[ "$(uname -s)" == Darwin ]]; then fixture_home=/Users/dotfiles-ci; else fixture_home=/home/dotfiles-ci; fi
+python3 - "$files/.config/fish/config.fish" "$XDG_CONFIG_HOME/fish/config.fish" \
+  "$state/hm-session-vars.fish" "$fixture_home" "$HOME" <<'PY_FIXTURE'
+from pathlib import Path
+import re
+import sys
+
+original, config, session = map(Path, sys.argv[1:4])
+fixture, home = sys.argv[4:]
+text = original.read_text()
+sources = re.findall(r"^source (/nix/store/[^\s]+/etc/profile\.d/hm-session-vars\.fish)$", text, re.MULTILINE)
+if len(sources) != 1:
+    sys.exit("Expected exactly one generated Fish session variables source")
+variables = Path(sources[0]).read_text()
+if fixture + "/" not in variables:
+    sys.exit("Expected the fictitious public fixture home in generated Fish session variables")
+session.write_text(variables.replace(fixture + "/", home + "/"))
+config.write_text(text.replace(f"source {sources[0]}", f'source "{session}"').replace(fixture + "/", home + "/"))
+PY_FIXTURE
 env -i HOME="$HOME" USER="$(id -un)" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" TERM="$TERM" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
   "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g'
 echo "Fish startup and PATH OK"
@@ -61,5 +82,9 @@ omp_config=$(grep -oE '/nix/store/[a-z0-9]+-omp-config\.yml' "$generation/activa
 test -f "$omp_config"
 mkdir -p "$HOME/.omp/agent"
 install -m 600 "$omp_config" "$HOME/.omp/agent/config.yml"
-test "$("$bin/omp" config get symbolPreset | tr -d '"')" = nerd
+# Drop interactive agent environment variables so local smoke always reads
+# the generated YAML copied into its temporary home.
+test "$(env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
+  XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" PATH="$PATH" TERM="$TERM" \
+  "$bin/omp" config get symbolPreset | tr -d '"')" = nerd
 echo "OMP config parser OK"

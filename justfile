@@ -76,6 +76,11 @@ eval-nixos:
 check: lint eval eval-nixos
     nix flake check --all-systems --no-build --no-update-lock-file
 
+# Run the native CI fixture builds and isolated smoke tests without activation
+smoke:
+    bash tests/check-public-fixture.sh
+    nix shell --no-update-lock-file --no-write-lock-file --inputs-from . nixpkgs#python3 --command bash tests/smoke-native.sh
+
 # System management has one implementation for both terminal and interactive use.
 # Dependencies are pinned by the flake; the runtime checkout remains explicit.
 [positional-arguments]

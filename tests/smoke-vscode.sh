@@ -63,7 +63,7 @@ export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME=
 export DOTFILES_VSCODE_BINARY="$app/Contents/Resources/app/bin/code"
 export DOTFILES_VSCODE_DATA="$state/user-data" DOTFILES_VSCODE_EXTENSIONS="$state/extensions"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" \
-  "$DOTFILES_VSCODE_DATA/User" "$DOTFILES_VSCODE_EXTENSIONS"
+  "$DOTFILES_VSCODE_DATA/User" "$DOTFILES_VSCODE_DATA/tmp" "$DOTFILES_VSCODE_EXTENSIONS"
 cat > "$DOTFILES_VSCODE_DATA/User/settings.json" <<'JSON'
 {"telemetry.telemetryLevel":"off","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false,"update.mode":"none"}
 JSON
@@ -72,7 +72,12 @@ JSON
 cat > "$state/code" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-exec "$DOTFILES_VSCODE_BINARY" --user-data-dir "$DOTFILES_VSCODE_DATA" \
+# In a local VS Code terminal, VSCODE_IPC_HOOK_CLI can route to a live
+# editor instead of the downloaded app. Drop all inherited editor variables.
+exec env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
+  XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+  TMPDIR="$DOTFILES_VSCODE_DATA/tmp" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  "$DOTFILES_VSCODE_BINARY" --user-data-dir "$DOTFILES_VSCODE_DATA" \
   --extensions-dir "$DOTFILES_VSCODE_EXTENSIONS" "$@"
 SH
 chmod +x "$state/code"

@@ -11,8 +11,26 @@ export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME=
 export DOTFILES_NVIM_SMOKE="$script_dir/smoke-nixvim.lua"
 mkdir -p "$HOME/Documents" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
-"$nvim" --version | sed -n '1,3p'
-if "$nvim" --headless -i NONE -n "-V1$state/verbose.log" \
+startup=()
+case "${2:-}" in
+  '') ;;
+  --without-refine)
+    # The local Mac may have the companion app installed. Simulate only its
+    # absence during this editor process; the CI startup remains unmodified.
+    echo 'Nixvim local smoke: simulate a clean runner without Refine'
+    export DOTFILES_NVIM_REFINE_FIXTURE="$script_dir/smoke-nixvim-no-refine.lua"
+    startup=(--cmd 'lua dofile(vim.env.DOTFILES_NVIM_REFINE_FIXTURE)')
+    ;;
+  *) echo 'Usage: tests/smoke-nixvim.sh NVIM [--without-refine]' >&2; exit 2 ;;
+esac
+
+# Never inherit VIMINIT, a running Neovim server or other app session state.
+isolated=(env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME"
+  XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin
+  TERM=xterm-256color DOTFILES_NVIM_SMOKE="$DOTFILES_NVIM_SMOKE"
+  DOTFILES_NVIM_REFINE_FIXTURE="${DOTFILES_NVIM_REFINE_FIXTURE:-}")
+"${isolated[@]}" "$nvim" --version | sed -n '1,3p'
+if "${isolated[@]}" "$nvim" ${startup[@]+"${startup[@]}"} --headless -i NONE -n "-V1$state/verbose.log" \
   '+lua dofile(vim.env.DOTFILES_NVIM_SMOKE)' '+qa!'; then
   echo "Nixvim startup, Obsidian and Refine checks OK"
 else
