@@ -19,7 +19,7 @@ var groups = []struct {
 	name   string
 	inputs []string
 }{
-	{"foundation", []string{"nixpkgs", "flake-parts", "home-manager", "nix-darwin", "nixvim"}},
+	{"foundation", []string{"nixpkgs", "flake-parts", "git-hooks", "home-manager", "nix-darwin", "nixvim"}},
 	{"brew", []string{
 		"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
 		"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",

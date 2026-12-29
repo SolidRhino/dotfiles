@@ -68,7 +68,7 @@ func wantErr(t *testing.T, err error, needle string) {
 func TestSelectionOrderAndCoverage(t *testing.T) {
 	l := parse(t, fixture())
 	want := map[string][]string{
-		"foundation": {"nixpkgs", "flake-parts", "home-manager", "nix-darwin", "nixvim"},
+		"foundation": {"nixpkgs", "flake-parts", "git-hooks", "home-manager", "nix-darwin", "nixvim"},
 		"brew": {"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
 			"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",
 			"brew-tap-flux-markdown", "nix4vscode"},

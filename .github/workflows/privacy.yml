@@ -1,0 +1,49 @@
+name: privacy
+
+# Keep checks for documentation changes too; no native system builds here.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tracked public fixture and encrypted backups
+        run: bash tests/check-public-fixture.sh --staged
+
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+
+      - name: Test index and scanner behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths .#privacy-scan)
+          bash tests/test-privacy.sh "$scanner/bin/privacy-scan"
+
+      - name: Scan complete reachable commit history
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never publish findings, excerpts or scanner output to public CI logs.
+          log="$RUNNER_TEMP/gitleaks.log"
+          trap 'rm -f -- "$log"' EXIT
+          if ! nix run --no-update-lock-file --no-write-lock-file .#privacy-scan -- history >"$log" 2>&1; then
+            echo "::error::Privacy scan failed. Run nix run .#privacy-scan -- history locally to inspect redacted results."
+            exit 1
+          fi

@@ -17,6 +17,13 @@
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
 
+    # Development-only hooks. Upstream has no release tags; lock its revision
+    # with the other foundation inputs and use our single nixpkgs package set.
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Install and pin the Homebrew implementation; nix-darwin owns packages.
     nix-homebrew.url = "github:zhaofengli/nix-homebrew";
 
@@ -117,6 +124,7 @@
       ];
 
       imports = [
+        inputs.git-hooks.flakeModule
         ./flake/configurations.nix
         ./flake/development.nix
       ];
