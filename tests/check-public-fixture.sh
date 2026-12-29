@@ -21,12 +21,19 @@ read_file() {
   fi
 }
 
+# The fixture inventory is synthetic too. Intentional fixture changes must
+# update this exact allowlist in the same commit.
 if ! read_file identity.json | jq -se 'length == 1 and (.[0] |
   (keys == ["firefox", "git", "homebrew", "hostname", "profile", "schemaVersion", "sshHosts", "username"]) and
   .schemaVersion == 1 and .profile == "example" and
   .username == "dotfiles-ci" and .hostname == "dotfiles-ci" and
   .git == {name:"Dotfiles CI",email:"ci@example.invalid",publicSigningKey:""} and
-  .sshHosts == {example:"example"} and .firefox == {skipTermsOfUse:false})
+  .sshHosts == {example:"example"} and .firefox == {skipTermsOfUse:false} and
+  .homebrew == {
+    casks:["1password","1password-cli","ghostty","orbstack","refine","setapp","visual-studio-code","xykong/tap/flux-markdown"],
+    setappApps:["Example app"],
+    masApps:{}
+  })
 ' >/dev/null 2>&1; then
   echo 'Public identity.json must remain a fictitious fixture.' >&2
   exit 1

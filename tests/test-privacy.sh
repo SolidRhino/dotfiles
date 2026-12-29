@@ -34,6 +34,20 @@ cp -- "$root/identity.json" identity.json
 reject_guard staged-identity
 git add identity.json
 
+# A syntactically valid example profile cannot contain a private app inventory
+# or extra metadata. Test each independently while keeping the public fields.
+for filter in \
+  '.homebrew.casks += ["unexpected-cask"]' \
+  '.homebrew.setappApps += ["Unexpected fixture app"]' \
+  '.homebrew.masApps = {"Unexpected fixture app": 123}' \
+  '.homebrew.unexpected = "synthetic metadata"'; do
+  jq "$filter" "$root/identity.json" > identity.json
+  git add identity.json
+  cp -- "$root/identity.json" identity.json
+  reject_guard unexpected-homebrew
+done
+git add identity.json
+
 mkdir personal
 printf 'not encrypted\n' > personal/machine.json.enc
 git add personal/machine.json.enc
