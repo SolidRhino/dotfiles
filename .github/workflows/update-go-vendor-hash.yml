@@ -1,0 +1,131 @@
+name: update-go-vendor-hash
+
+on:
+  # Dependabot updates go.mod/go.sum but cannot refresh buildGoModule's hash.
+  # A trusted default-branch workflow avoids privileged PR code execution.
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/scripts/go-vendor-hash.py'
+      - '.github/workflows/update-go-vendor-hash.yml'
+      - 'tests/test-go-vendor-hash.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-go-vendor-hash-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B tests/test-go-vendor-hash.py
+
+  discover:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      candidates: ${{ steps.find.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find eligible Dependabot Go module updates
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidates=$(python3 -B .github/scripts/go-vendor-hash.py discover)
+          echo "candidates=$candidates" >> "$GITHUB_OUTPUT"
+
+  validate:
+    needs: discover
+    if: needs.discover.outputs.candidates != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: ${{ fromJSON(needs.discover.outputs.candidates) }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck the selected PR before building
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.candidate.pr }}
+          HEAD: ${{ matrix.candidate.head }}
+        run: python3 -B .github/scripts/go-vendor-hash.py eligible --pr "$PR" --head "$HEAD"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.candidate.head }}
+          path: candidate
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - name: Compute the Go modules hash and build the candidate
+        env:
+          PR: ${{ matrix.candidate.pr }}
+          HEAD: ${{ matrix.candidate.head }}
+        run: |
+          python3 -B .github/scripts/go-vendor-hash.py refresh \
+            --checkout candidate --pr "$PR" --head "$HEAD" \
+            --result "$RUNNER_TEMP/go-vendor-hash.json"
+      - name: Upload the validated hash only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-vendor-hash-${{ github.run_attempt }}-${{ matrix.candidate.pr }}-${{ matrix.candidate.head }}
+          path: ${{ runner.temp }}/go-vendor-hash.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [discover, validate]
+    # One failing candidate must not prevent unrelated passed candidates from
+    # being updated. A failed candidate has no artifact and cannot be written.
+    if: always() && !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.candidates != '[]' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: ${{ fromJSON(needs.discover.outputs.candidates) }}
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # Never checkout the PR or execute files from its artifact in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: go-vendor-hash-${{ github.run_attempt }}-${{ matrix.candidate.pr }}-${{ matrix.candidate.head }}
+          path: ${{ runner.temp }}/validated-go-hash
+      - name: Commit only the hash to the unchanged Dependabot branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.candidate.pr }}
+          HEAD: ${{ matrix.candidate.head }}
+        run: |
+          python3 -B .github/scripts/go-vendor-hash.py publish \
+            --pr "$PR" --head "$HEAD" \
+            --result "$RUNNER_TEMP/validated-go-hash/go-vendor-hash.json"
