@@ -30,9 +30,16 @@ ln -s "$taps_env" "$prefix/Library/Taps"
 # Repoint only this temporary copy, not the actual built wrapper or runner Brew.
 sed -e "s|/opt/homebrew|$prefix|g" -e "s|$brew_wrapper|$prefix/bin/brew|g" "$brew_wrapper" > "$prefix/bin/brew"
 chmod +x "$prefix/bin/brew"
+# Ignore settings from an interactive Homebrew shell (including custom cache,
+# log and configuration paths); only the temporary prefix may be used.
+while IFS= read -r name; do unset "$name"; done < <(compgen -v HOMEBREW_ || true)
 export HOME="$state/home" XDG_CONFIG_HOME="$state/config"
+export XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache"
 export HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1
-export HOMEBREW_CACHE="$state/cache" HOMEBREW_LOGS="$state/logs"
+# Homebrew refuses a prefix inside HOMEBREW_TEMP. On a personal Mac, the
+# mktemp root itself may be below Homebrew's default temporary directory.
+mkdir -p "$state/tmp"
+export HOMEBREW_CACHE="$state/cache" HOMEBREW_LOGS="$state/logs" HOMEBREW_TEMP="$state/tmp"
 brew="$prefix/bin/brew"
 test "$("$brew" --prefix)" = "$prefix"
 nix eval --no-update-lock-file --json "$cfg" --apply 'c: {

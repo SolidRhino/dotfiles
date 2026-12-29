@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths-ignore:
       - 'README.md'
+      - 'AGENTS.md'
       - 'docs/**'
   pull_request:
     paths-ignore:
       - 'README.md'
+      - 'AGENTS.md'
       - 'docs/**'
   workflow_dispatch:
   workflow_call:
@@ -114,16 +116,13 @@ jobs:
       - name: Run isolated Nix-native regression checks
         env:
           SYSTEM: ${{ matrix.system }}
-        run: nix build --no-update-lock-file --no-link --print-build-logs ".#checks.$SYSTEM.offline-tests"
+        run: bash tests/smoke-native.sh offline "$SYSTEM"
 
       - name: Build packaged Go manager and test encrypted restore
         env:
           SYSTEM: ${{ matrix.system }}
         shell: bash
-        run: |
-          set -euo pipefail
-          manager=$(nix build --no-update-lock-file --no-link --print-out-paths --print-build-logs ".#packages.$SYSTEM.dotfiles")
-          "$manager/bin/dotfiles" --help
+        run: bash tests/smoke-native.sh manager "$SYSTEM"
 
       - name: Build native Home Manager generation
         id: home
@@ -133,22 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           df -h /nix/store
-          # Show the actual builder output and bound stalled downloads/builders.
-          build=(nix build --no-update-lock-file --no-link --print-build-logs
-            --option connect-timeout 15 --option stalled-download-timeout 90
-            --option download-attempts 3 --max-silent-time 1800)
-          username=$(jq -er .username identity.json)
-          hostname=$(jq -er .hostname identity.json)
-          if [[ "$SYSTEM" == aarch64-darwin ]]; then
-            # This builds the system and Home Manager generation; it never runs
-            # activation, brew bundle, or any of the user's machine setup.
-            "${build[@]}" ".#darwinConfigurations.$hostname.config.system.build.toplevel"
-            attr=".#darwinConfigurations.$hostname.config.home-manager.users.$username.home.activationPackage"
-          else
-            attr=".#homeConfigurations.\"$username@$SYSTEM\".activationPackage"
-          fi
-          generation=$("${build[@]}" --print-out-paths "$attr")
-          test -x "$generation/home-path/bin/nvim"
+          generation=$(bash tests/smoke-native.sh build "$SYSTEM")
           echo "generation=$generation" >> "$GITHUB_OUTPUT"
           echo "nvim=$generation/home-path/bin/nvim" >> "$GITHUB_OUTPUT"
 
