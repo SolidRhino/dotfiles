@@ -24,10 +24,38 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A version-shaped tag may still be marked as a prerelease on GitHub.
+      # Verify the exact commit and release metadata before running it.
+      - name: Require a stable Determinate Nix action release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pins=$(git grep -h -E '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+DeterminateSystems/determinate-nix-action@' -- .github/workflows/ |
+            sed -E 's/^.*DeterminateSystems\/determinate-nix-action@//' | LC_ALL=C sort -u)
+          if ! [[ "$pins" =~ ^([0-9a-f]{40})[[:space:]]+#[[:space:]]+(v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::All Determinate Nix action references must use the same full commit SHA and exact release tag comment."
+            exit 1
+          fi
+          sha="${BASH_REMATCH[1]}"
+          tag="${BASH_REMATCH[2]}"
+          repo=DeterminateSystems/determinate-nix-action
+          if ! gh api "repos/$repo/releases/tags/$tag" |
+            jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false' >/dev/null; then
+            echo "::error::Determinate Nix action release must be published and stable."
+            exit 1
+          fi
+          test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$sha" || {
+            echo "::error::Determinate Nix action SHA does not match the stable release tag."
+            exit 1
+          }
+          echo "Verified stable Determinate Nix action release $tag."
+
       - name: Validate tracked public fixture and encrypted backups
         run: bash tests/check-public-fixture.sh --staged
 
-      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
 
       - name: Test index and scanner behavior
         shell: bash
