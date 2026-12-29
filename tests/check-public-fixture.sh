@@ -21,9 +21,37 @@ read_file() {
   fi
 }
 
+# Ordinary jq objects silently collapse duplicate names before the allowlist
+# sees them. Inspect the same parser's stream before reconstructing values.
+# A leaf opens any remaining member paths, and an end marker closes its
+# parent container. Remember complete object member paths (including array
+# indices), so equally named members in separate objects are allowed.
+validate_json() {
+  jq -ne --stream '
+    def unique_stream:
+      foreach inputs as $event (
+        {depth: 0, seen: {}};
+        ($event[0] | length) as $length |
+        if ($event | length) == 2 then
+          reduce range(.depth; $length) as $i (.;
+            if ($event[0][$i] | type) == "string" then
+              ($event[0][0:($i + 1)] | tojson) as $key |
+              if (.seen | has($key)) then error("Duplicate JSON member")
+              else .seen[$key] = true end
+            else . end
+          ) |
+          .depth = ([0, $length - 1] | max)
+        else
+          .depth = ([0, $length - 2] | max)
+        end;
+        $event
+      );
+    [fromstream(unique_stream)] | '"$1"
+}
+
 # The fixture inventory is synthetic too. Intentional fixture changes must
 # update this exact allowlist in the same commit.
-if ! read_file identity.json | jq -se 'length == 1 and (.[0] |
+if ! read_file identity.json | validate_json 'length == 1 and (.[0] |
   (keys == ["firefox", "git", "homebrew", "hostname", "profile", "schemaVersion", "sshHosts", "username"]) and
   .schemaVersion == 1 and .profile == "example" and
   .username == "dotfiles-ci" and .hostname == "dotfiles-ci" and
@@ -65,7 +93,7 @@ git ls-files --stage -z | while IFS= read -r -d '' record; do
       if [[ ! "$file" =~ ^personal/[a-z0-9][a-z0-9-]{0,47}\.json\.enc$ && "$file" != personal/firefox/addons.json.enc ]] ||
         [[ "$mode" != 100644 && "$mode" != 100755 ]] ||
         { ! $staged && [[ -L personal || -L personal/firefox ]]; } ||
-        ! read_file "$file" | jq -se '
+        ! read_file "$file" | validate_json '
           def cipher:
             type == "string" and
             test("^ENC\\[AES256_GCM,data:[A-Za-z0-9+/=]+,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:str\\]$");
