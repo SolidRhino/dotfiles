@@ -1,13 +1,11 @@
-# omp (oh-my-pi), the coding agent. The Home Manager module — the option
-# declarations and the copy-not-symlink activation step — lives in the `omp-nix`
-# flake next to the binary it configures: omp takes an flock sidecar beside its
-# config and rewrites it atomically, which is a property of that binary, not of
-# this repo. See `github:SolidRhino/omp-nix/modules/home-manager.nix`.
+# omp (oh-my-pi), the coding agent. Upstream's prebuilt stable-release flake
+# provides the Home Manager module and a writable copy of the agent config:
+# omp locks and atomically rewrites it at runtime, so a store symlink fails.
+# The historical `omp-nix` input name is kept for compatibility with the
+# update group and module arguments.
 #
-# `programs.omp.package` keeps its default from `omp-nix`: its prebuilt binary.
-# That default matters, so do not override it with a nixpkgs attribute — nixpkgs
-# builds omp from Rust + Swift source and lags, and upstream publishes no cache,
-# so a source build costs minutes per switch.
+# Keep `programs.omp.package` at the upstream prebuilt release default rather
+# than rebuilding the source package; Nix owns version updates.
 #
 # Everything under `settings` is data, not wiring. Every key was checked against
 # `omp config list --json` and every value against omp's own reader, so this
@@ -131,7 +129,8 @@
       };
 
       isolation.backend = "auto";
-      update.auto = true;
+      # OMP ignores self-updates under Nix; the lockfile owns the version.
+      update.auto = false;
       disabledExtensions = [ ];
 
       edit.mode = "sloppy";
