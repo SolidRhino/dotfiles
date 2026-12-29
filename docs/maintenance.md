@@ -1,0 +1,90 @@
+# Maintenance and development
+
+[Back to the README](../README.md)
+
+## Daily commands
+
+| Command | Purpose |
+| --- | --- |
+| `just tui` | Open Dotfiles Manager |
+| `just dotfiles <command>` | Run a manager command directly |
+| `just sync` | Safely fast-forward the checkout |
+| `just check` | Lint and evaluate supported configurations |
+| `just smoke` | Build and smoke-test the public fixture on the native platform |
+| `just tui-test` | Run Go and recovery regression tests |
+| `just build` | Build without activating |
+| `just diff` | Preview system and app changes |
+| `just switch` | Activate the reviewed configuration |
+| `just doctor` | Read-only diagnostics |
+| `just backup` | Back up app preferences with Mackup (macOS) |
+| `just inputs` | Show locked inputs |
+| `just update` | Update the lockfile locally |
+| `just clean` | Collect old generations, keeping five |
+
+Build and preview try a safe Git fast-forward; dirty or divergent checkouts stay local. The switch uses the exact previewed source and requires a fresh preview if tracked configuration changes. Nix does not update the lockfile during build or activation.
+
+## Native smoke tests
+
+Run `just smoke` on a clean public checkout to build the fixture for the current platform, run isolated regressions, and smoke-test the generated Home Manager configuration and Nixvim. On macOS it also checks pinned Brew inventory, an isolated VS Code extension profile and signed Firefox/AMO metadata. It builds and downloads into the Nix store and temporary directories, requires no sudo, and never activates the system or runs real app cleanup. Local Nixvim simulates the absence of the optional Refine app only within the isolated test process.
+
+`just check` remains a separate lint and all-platform evaluation step. Linux native builds require a Linux environment; the live Firefox policy test runs only on disposable GitHub-hosted macOS runners. Native CI remains the gate for automated lock publication.
+
+## Dotfiles Manager
+
+Open the interactive manager from the checkout:
+
+```sh
+just tui
+```
+
+The same Nix-packaged Go executable also offers direct commands. No separate installation is needed:
+
+```sh
+nix run --no-update-lock-file .#dotfiles -- doctor
+nix run --no-update-lock-file .#dotfiles -- inputs
+just -- dotfiles --help
+```
+
+Use `just tui` or `nix run --no-update-lock-file .#dotfiles` to open the three menus:
+
+- **Configuration:** view or edit your local identity and app inventory.
+- **Backup & Recovery:** generate or import an age key, encrypt, verify or restore a backup.
+- **System:** sync, check, build, preview, switch, diagnose and update.
+
+The manager uses a responsive menu, contextual command hints and terminal-only status colors. Set `NO_COLOR=1` to disable colors. Redirected and CI output remains plain.
+
+For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuild, Setapp and VS Code reconciliation, and Firefox profile diagnostics live in the Go manager. The rebuild still uses the exact locked source for every app operation. The same Go validator handles private configuration and encrypted recovery, and the same manager checks lock-update scopes. Homebrew activation, private source bootstrap, and other small Nix/system helpers remain separate; `just doctor` checks prerequisites before evaluating the flake; `just update` is the lockfile repair entry point.
+
+Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. Starting the manager never activates the system or commits changes.
+
+## Privacy checks
+
+Enter the pinned development shell using `nix develop` (or direnv) from a clean public checkout before staging changes. The declarative `git-hooks.nix` configuration installs the Gitleaks and public-fixture pre-commit hooks. Commit normally; staged checks use the installed tools and do not need to evaluate the flake again.
+
+```sh
+privacy-scan staged   # check the Git index before committing
+privacy-scan history  # scan committed Git history reachable from HEAD
+```
+
+A separate lightweight GitHub Actions workflow scans committed changes, including documentation-only pushes and PRs. Scanner output is protected from leaking credentials; the existing fixture and ciphertext validation remain in place. GitHub Secret Protection and Push Protection are also enabled. These safeguards cannot reliably identify all personal information, so inspect the staged diff yourself. Never add plaintext private data just to test the scanner; use disposable synthetic fixtures.
+
+## Updates and CI
+
+GitHub Actions refreshes the foundation, Firefox, Homebrew, OMP and Claude Code input groups independently. Unchanged groups skip the native build matrix. A changed lockfile is published only after all three native builds validate the exact candidate. If validation fails, the last published lockfile stays in place. A lightweight hourly workflow retries a failed group from current `main` after at least an hour only when GitHub explicitly reports that its macOS hosted runner was unavailable and both Linux builds succeeded. Build errors, manual cancellations and ambiguous failures are not retried automatically. The retry workflow's manual dispatch is read-only. Dependabot updates Go modules and GitHub Actions. A trusted default-branch workflow prepares and validates the matching Nix vendor hash for eligible Go dependency PRs, then updates only that hash on the still-current PR head. Review the [Go dependency update procedure](go-dependency-updates.md); GitHub may require approval for native CI after an automation-generated commit.
+
+To update locally, run `just update`, review the lockfile and preview before activation. Do not commit unrelated local updates by accident.
+
+## Rollback
+
+Rollback on macOS: `sudo darwin-rebuild --rollback`. On Linux, use `home-manager generations` and the selected generation's `activate` script. NixOS uses its own host rollback. Mutable apps and data (including previously uninstalled apps) are not restored by a Nix generation rollback.
+
+## Repository layout
+
+- [`flake.nix`](../flake.nix), `flake.lock` and [`flake/`](../flake/): pinned inputs, platforms and flake-parts outputs.
+- [`hosts/`](../hosts/): per-machine macOS system configuration.
+- [`home/modules/`](../home/modules/): shared user configuration.
+- [`modules/`](../modules/): reusable NixOS and macOS system modules; [`modules/darwin/`](../modules/darwin/) manages Homebrew and Setapp.
+- [`nix/`](../nix/): packaged manager and shared Nix checks. [`nix/activation/`](../nix/activation/) contains independent Homebrew and Firefox activation guards.
+- [`tui/`](../tui/): the shared Go CLI, TUI and tested internal management packages.
+- [`scripts/`](../scripts/): two independent bootstrap helpers (doctor and personal source materialization). [`justfile`](../justfile): familiar commands.
+- [`tests/`](../tests/): isolated regression fixtures and native smoke tests.
