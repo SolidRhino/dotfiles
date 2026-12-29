@@ -462,11 +462,11 @@
         "nixpkgs-intel": "nixpkgs-intel"
       },
       "locked": {
-        "lastModified": 1798182295,
-        "narHash": "sha256-MuFaJte4JKQuosSQFLYbVYS5Ggdp3DpmVKssoJtb8aE=",
+        "lastModified": 1798397717,
+        "narHash": "sha256-ZmbqSHIZbjMiKLzr5yzK7LifU5ZHXUxjIVkVQ488hyY=",
         "owner": "SolidRhino",
         "repo": "omp-nix",
-        "rev": "715814b6c54bb44bf349885b99f081193396f525",
+        "rev": "6a0d514f7c4faa1bebeaa057946e6bce01fbd26b",
         "type": "github"
       },
       "original": {
