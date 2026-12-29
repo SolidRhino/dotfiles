@@ -99,6 +99,10 @@ jobs:
             --out-link "$RUNNER_TEMP/nixvim" ".#checks.$SYSTEM.nixvim"
           bash tests/smoke-nixvim.sh "$RUNNER_TEMP/nixvim/bin/nvim"
 
+      - name: Test automatic macOS retry policy
+        if: matrix.system == 'x86_64-linux'
+        run: python3 -B tests/test-retry-macos.py
+
       - name: Lint and evaluate every configuration
         if: matrix.system == 'x86_64-linux'
         run: nix run --no-update-lock-file --inputs-from . nixpkgs#just -- check

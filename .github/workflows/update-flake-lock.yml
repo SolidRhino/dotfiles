@@ -1,4 +1,5 @@
 name: update-flake-lock
+run-name: 'update-flake-lock: ${{ inputs.group || github.event.schedule }}'
 
 on:
   # Stagger independent update groups; keep one lockfile and only run the

@@ -145,7 +145,7 @@ For unattended switching, explicit removal confirmations are required: `DOTFILES
 
 ## Updates and CI
 
-GitHub Actions refreshes the foundation, Firefox, Homebrew, OMP and Claude Code input groups independently. Unchanged groups skip the native build matrix. A changed lockfile is published only after all three native builds validate the exact candidate. If validation fails, the last published lockfile stays in place. Dependabot updates Go modules and GitHub Actions.
+GitHub Actions refreshes the foundation, Firefox, Homebrew, OMP and Claude Code input groups independently. Unchanged groups skip the native build matrix. A changed lockfile is published only after all three native builds validate the exact candidate. If validation fails, the last published lockfile stays in place. A lightweight hourly workflow retries a failed group from current `main` after at least an hour only when GitHub explicitly reports that its macOS hosted runner was unavailable and both Linux builds succeeded. Build errors, manual cancellations and ambiguous failures are not retried automatically. The retry workflow's manual dispatch is read-only. Dependabot updates Go modules and GitHub Actions.
 
 To update locally, run `just update`, review the lockfile and preview before activation. Do not commit unrelated local updates by accident.
 

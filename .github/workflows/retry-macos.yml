@@ -1,0 +1,34 @@
+# Runner capacity failures must not weaken the native publication gate.
+name: Retry macOS lockfile updates
+
+on:
+  schedule:
+    - cron: "43 * * * *"
+  # Manual runs only inspect the live state, without dispatching anything.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: retry-macos-lockfile
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Retry a confirmed macOS capacity failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_DISPATCH: ${{ github.event_name == 'schedule' }}
+        run: python3 -B .github/scripts/retry-macos.py
