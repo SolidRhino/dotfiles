@@ -1,0 +1,212 @@
+name: update-promptshelf
+
+on:
+  schedule:
+    - cron: '37 9 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/scripts/update-promptshelf.py'
+      - '.github/workflows/update-promptshelf.yml'
+      - 'nix/promptshelf*.nix'
+      - 'nix/promptshelf-pins.json'
+      - 'tests/test-update-promptshelf.py'
+      - 'tests/smoke-promptshelf.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-promptshelf-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B tests/test-update-promptshelf.py
+      # Real fetcher regression on implementation PRs; bot update PRs have
+      # already resolved all candidate hashes in the read-only prepare job.
+      - name: Fetch the currently pinned release
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version nix/promptshelf-pins.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/ETSoftwareStudio/promptshelf/releases/tags/v$version" > "$RUNNER_TEMP/current-release.json"
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'github-actions[bot]'
+      - name: Verify the actual pinned source and dependency fetchers
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'github-actions[bot]'
+        run: python3 -B .github/scripts/update-promptshelf.py verify-current "$RUNNER_TEMP/current-release.json"
+
+  discover:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.release.outputs.changed }}
+      selected: ${{ steps.release.outputs.selected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Discover a newer stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/ETSoftwareStudio/promptshelf/releases/latest > "$RUNNER_TEMP/release.json"
+          selected=$(python3 -B .github/scripts/update-promptshelf.py inspect "$RUNNER_TEMP/release.json")
+          echo "selected=$selected" >> "$GITHUB_OUTPUT"
+          echo "changed=$(jq -er '.changed | tostring' <<< "$selected")" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    needs: discover
+    if: needs.discover.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      candidate: ${{ steps.resolve.outputs.candidate }}
+      tree: ${{ steps.resolve.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck selected release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.discover.outputs.selected }}
+        run: |
+          set -euo pipefail
+          gh api repos/ETSoftwareStudio/promptshelf/releases/latest > "$RUNNER_TEMP/release.json"
+          test "$(python3 -B .github/scripts/update-promptshelf.py inspect "$RUNNER_TEMP/release.json")" = "$SELECTED"
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Resolve all hashes with read-only permissions
+        id: resolve
+        run: |
+          set -euo pipefail
+          python3 -B .github/scripts/update-promptshelf.py resolve "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/candidate.json"
+          python3 -B .github/scripts/update-promptshelf.py apply "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/candidate.json"
+          git add nix/promptshelf-pins.json
+          test "$(git diff --cached --name-only)" = nix/promptshelf-pins.json
+          git diff --exit-code
+          echo "candidate=$(jq -c . "$RUNNER_TEMP/candidate.json")" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+
+  validate:
+    needs: prepare
+    if: needs.prepare.result == 'success'
+    name: validate ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, system: x86_64-linux }
+          - { os: ubuntu-24.04-arm, system: aarch64-linux }
+          - { os: macos-15, system: aarch64-darwin }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconstruct the exact candidate tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+          EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          set -euo pipefail
+          gh api repos/ETSoftwareStudio/promptshelf/releases/latest > "$RUNNER_TEMP/release.json"
+          printf '%s\n' "$CANDIDATE" > "$RUNNER_TEMP/candidate.json"
+          python3 -B .github/scripts/update-promptshelf.py apply "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/candidate.json"
+          git add nix/promptshelf-pins.json
+          test "$(git diff --cached --name-only)" = nix/promptshelf-pins.json
+          git diff --exit-code
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Build native desktop package and test the CLI
+        env:
+          EXPECTED_SYSTEM: ${{ matrix.system }}
+          EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(nix eval --impure --raw --expr builtins.currentSystem)" = "$EXPECTED_SYSTEM"
+          out=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths --impure --expr \
+            'let f = builtins.getFlake (toString ./.); pkgs = import f.inputs.nixpkgs { system = builtins.currentSystem; }; in pkgs.callPackage ./nix/promptshelf.nix {}')
+          bash tests/smoke-promptshelf.sh "$out"
+          if [[ "$(uname -s)" == Darwin ]]; then
+            spctl --assess --type execute --verbose=2 "$out/Applications/PromptShelf.app"
+          fi
+          git diff --exit-code
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+
+  propose:
+    needs: [prepare, validate]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.validate.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Propose only the exact natively validated pin manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+          VALIDATED_TREE: ${{ needs.prepare.outputs.tree }}
+          BASE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Never execute candidate code or downloaded binaries with write permissions.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$BASE" ]]; then
+            echo 'Main changed; the next scheduled check will prepare a fresh candidate.'
+            exit 0
+          fi
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[].head.ref')
+          if grep -q '^automation/promptshelf-' <<< "$open"; then
+            echo 'A PromptShelf update PR is already open.'
+            exit 0
+          fi
+          gh api repos/ETSoftwareStudio/promptshelf/releases/latest > "$RUNNER_TEMP/release.json"
+          printf '%s\n' "$CANDIDATE" > "$RUNNER_TEMP/candidate.json"
+          python3 -B .github/scripts/update-promptshelf.py apply "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/candidate.json"
+          git add nix/promptshelf-pins.json
+          test "$(git diff --cached --name-only)" = nix/promptshelf-pins.json
+          git diff --exit-code
+          test "$(git write-tree)" = "$VALIDATED_TREE"
+          version=$(jq -er .version nix/promptshelf-pins.json)
+          branch="automation/promptshelf-$version"
+          ref="refs/heads/$branch"
+          gh auth setup-git
+          if git ls-remote --exit-code origin "$ref" >/dev/null; then
+            echo 'Update branch already exists; refusing to overwrite it.'
+            exit 1
+          else
+            status=$?
+            test "$status" -eq 2
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c commit.gpgsign=false commit -m "chore(promptshelf): update to $version"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$BASE"
+          # The branch must be absent; never update main or overwrite a branch.
+          git push --force-with-lease="$ref:" origin "HEAD:$ref"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "Update PromptShelf to $version" \
+            --body 'Stable release and exact source/dependency hashes resolved. Native macOS, Linux x86_64 and Linux ARM64 builds and isolated CLI smoke tests passed. Review and approve GitHub checks before merging. No automatic merge.'

@@ -6,10 +6,11 @@
 }:
 
 let
-  version = "0.6.0";
+  pins = builtins.fromJSON (builtins.readFile ./promptshelf-pins.json);
+  inherit (pins) version;
 in
 if stdenvNoCC.hostPlatform.isLinux then
-  callPackage ./promptshelf-linux.nix { inherit version; }
+  callPackage ./promptshelf-linux.nix { inherit pins; }
 else
   stdenvNoCC.mkDerivation {
     pname = "promptshelf";
@@ -17,7 +18,7 @@ else
 
     src = fetchurl {
       url = "https://github.com/ETSoftwareStudio/promptshelf/releases/download/v${version}/PromptShelf-v${version}-macos-universal.app.tar.gz";
-      hash = "sha256-pfDYaLHE9lMu9DhmvfZvy3NplUwwO2Vz9gCw8O+x7LI=";
+      hash = pins.macosHash;
     };
 
     # The upstream app is signed and notarized. Preserve the bundle unchanged.

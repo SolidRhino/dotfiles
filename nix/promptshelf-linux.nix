@@ -1,6 +1,6 @@
 {
   lib,
-  version,
+  pins,
   rustPlatform,
   fetchFromGitHub,
   fetchPnpmDeps,
@@ -23,19 +23,19 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "promptshelf";
-  inherit version;
+  inherit (pins) version;
 
   src = fetchFromGitHub {
     owner = "ETSoftwareStudio";
     repo = "promptshelf";
-    tag = "v${version}";
-    hash = "sha256-kF65P+USpF0mMFuFB1mM47Qwf/4G+fSH9xZmU3OCuHk=";
+    tag = "v${pins.version}";
+    hash = pins.sourceHash;
   };
 
   # The upstream desktop crate embeds the CLI and shares its source version.
   cargoRoot = "app/src-tauri";
   buildAndTestSubdir = finalAttrs.cargoRoot;
-  cargoHash = "sha256-WqTMdfrhhXtqAy51iZ8kD1G79xA3jpcQj27nzwN473E=";
+  inherit (pins) cargoHash;
   cargoBuildFlags = [ "--locked" ];
   pnpmRoot = "app";
   pnpmDeps = fetchPnpmDeps {
@@ -44,7 +44,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     sourceRoot = "source/app";
     pnpm = pnpm_12;
     fetcherVersion = 5;
-    hash = "sha256-vaZH0/+ErrxewkScEOctgz7nyTVQF3WZ9tLO9cc7l8c=";
+    hash = pins.pnpmHash;
   };
 
   # Use the locked frontend executable rather than the upstream CI's global vp.
@@ -95,7 +95,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   installCheckPhase = ''
     runHook preInstallCheck
     export HOME=$(mktemp -d) SHELF_NO_UPDATE_CHECK=1
-    test "$("$out/bin/shelf" --version)" = "shelf ${version}"
+    test "$("$out/bin/shelf" --version)" = "shelf ${pins.version}"
     runHook postInstallCheck
   '';
 
