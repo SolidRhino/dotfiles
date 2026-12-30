@@ -57,6 +57,9 @@ jobs:
 
       - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
 
+      - name: Test staged lock candidate privacy gate
+        run: python3 -B tests/test-lock-candidate-privacy.py
+
       - name: Test index and scanner behavior
         shell: bash
         run: |

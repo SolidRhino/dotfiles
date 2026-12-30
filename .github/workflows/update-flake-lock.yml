@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           revs() {
             jq -r '.nodes | to_entries[]
-                   | select(.value.locked.rev)
+                   | select(.value.locked.rev | type == "string" and test("^[0-9a-f]{40,64}$"))
                    | "\(.key) \(.value.locked.rev[0:7])"' "$1" | sort
           }
 
@@ -81,16 +81,30 @@ jobs:
           # Use a tested manager built from the *before* lock. Verify the
           # candidate with that exact executable, never its changed inputs.
           manager=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths --print-build-logs .#dotfiles)
+          # Build the scanner and its immutable rules from the trusted base too.
+          scanner=$(nix build --no-update-lock-file --no-write-lock-file --no-link --print-out-paths .#privacy-scan)
           selected=$("$manager/bin/dotfiles" _lock-group inputs "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock")
           mapfile -t inputs <<< "$selected"
           echo "Updating $UPDATE_GROUP: ${inputs[*]}"
-          if [[ "$UPDATE_GROUP" == all ]]; then
-            nix flake update
-          else
-            nix flake update "${inputs[@]}"
+          # Candidate metadata may appear in resolver/validator diagnostics.
+          # Keep the entire preparation log private; never upload it.
+          candidate_log=$(mktemp "$RUNNER_TEMP/lock-candidate.XXXXXX")
+          trap 'rm -f -- "$candidate_log"' EXIT
+          if ! {
+            if [[ "$UPDATE_GROUP" == all ]]; then
+              nix flake update
+            else
+              nix flake update "${inputs[@]}"
+            fi
+          } >"$candidate_log" 2>&1; then
+            echo "::error::Lockfile candidate resolution failed."
+            exit 1
           fi
           # Refuse to publish accidental changes to inputs outside the group.
-          "$manager/bin/dotfiles" _lock-group verify "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock" flake.lock
+          if ! "$manager/bin/dotfiles" _lock-group verify "$UPDATE_GROUP" "$RUNNER_TEMP/before.lock" flake.lock >>"$candidate_log" 2>&1; then
+            echo "::error::Lockfile candidate group validation failed."
+            exit 1
+          fi
 
           if git diff --quiet flake.lock; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -101,13 +115,24 @@ jobs:
           # Record the exact tree before testing. No write token is available
           # while resolving dependencies or running their code.
           git add flake.lock
-          git diff --exit-code
+          git diff --quiet
           test "$(git diff --cached --name-only)" = flake.lock
+          tree=$(git write-tree)
+
+          # GITHUB_TOKEN pushes do not trigger the separate privacy workflow.
+          # Scan the exact staged candidate with the trusted base scanner,
+          # before uploading anything. Never expose scanner findings in logs.
+          if ! "$scanner/bin/privacy-scan" staged >>"$candidate_log" 2>&1; then
+            echo "::error::Candidate lockfile privacy scan failed."
+            exit 1
+          fi
+          test "$(git write-tree)" = "$tree"
+          git diff --quiet
           changed=$(join "$RUNNER_TEMP/before.revs" <(revs flake.lock) | awk '$2 != $3 { print "- " $1 ": " $2 " → " $3 }')
           [[ -n "$changed" ]] || changed="- Lock graph or input metadata changed"
           {
             echo "changed=true"
-            echo "tree=$(git write-tree)"
+            echo "tree=$tree"
             echo "artifact=candidate-lock-${GITHUB_RUN_ATTEMPT}"
             echo "body<<BODY"
             printf '%s\n' "$changed"

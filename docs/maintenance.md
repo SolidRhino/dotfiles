@@ -70,7 +70,7 @@ privacy-scan staged   # check the Git index before committing
 privacy-scan history  # scan committed Git history reachable from HEAD
 ```
 
-A separate lightweight GitHub Actions workflow scans committed changes, including documentation-only pushes and PRs. Scanner output is protected from leaking credentials; the existing fixture and ciphertext validation remain in place. GitHub Secret Protection and Push Protection are also enabled. These safeguards cannot reliably identify all personal information, so inspect the staged diff yourself. Never add plaintext private data just to test the scanner; use disposable synthetic fixtures.
+A separate lightweight GitHub Actions workflow scans committed changes, including documentation-only pushes and PRs. The lockfile updater also scans its staged candidate with the scanner built from the trusted base before uploading or publishing it; automated token pushes do not trigger a new privacy workflow. Scanner output is protected from leaking credentials; the existing fixture and ciphertext validation remain in place. GitHub Secret Protection and Push Protection are also enabled. These safeguards cannot reliably identify all personal information, so inspect the staged diff yourself. Never add plaintext private data just to test the scanner; use disposable synthetic fixtures.
 
 ## Updates and CI
 
