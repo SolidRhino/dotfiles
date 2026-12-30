@@ -53,6 +53,8 @@ To back up or recover personal configuration, use **Backup & Recovery** in the T
 
 **Age key location:** the manager uses `$SOPS_AGE_KEY_FILE` when explicitly set; otherwise it uses `$XDG_CONFIG_HOME/sops/age/keys.txt`, with `~/.config` as the fallback config directory on both platforms. This remains the same before and after the first Home Manager activation. An older macOS installation may have its key at `~/Library/Application Support/sops/age/keys.txt`. A single existing legacy key is used in place, never migrated or overwritten automatically. If both key files exist at different paths, operations stop rather than guessing; select the intended private key explicitly using `SOPS_AGE_KEY_FILE` after verifying that it can decrypt the backup.
 
+For interactive `sops edit`, Home Manager sets `SOPS_EDITOR` to the pinned Neovim with its configuration and plugins disabled before opening decrypted temporary files. Persistent undo, swap, backup files, ShaDa/history and clipboard integration are disabled; ordinary in-memory undo remains available. `EDITOR` and `VISUAL` still use the full normal editor. This protects the SOPS editor's automatic state, not shell exports, manual saves, terminal scrollback or OS-level backups; previously persisted data is not erased.
+
 The backup uses schema version 1 (legacy unversioned files remain compatible). Restoring never activates the system. JSON fields are encrypted, but backup labels and public recipients are visible; old Git history stays decryptable by previously authorized keys. App data and secrets need their own backups.
 
 For Firefox extension settings, see [Firefox backup and recovery](firefox.md#extension-settings-backup).

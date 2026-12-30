@@ -1,5 +1,7 @@
 {
   username,
+  pkgs,
+  nixvim,
   ...
 }:
 
@@ -37,6 +39,12 @@
     sessionVariables = {
       EDITOR = "nvim";
       VISUAL = "nvim";
+      # SOPS passes arbitrary decrypted temporary filenames to its editor.
+      # Skip the packaged configuration before reading them, even on older
+      # Nixvim revisions that lack an explicit private editing mode.
+      SOPS_EDITOR = "${
+        nixvim.packages.${pkgs.stdenv.hostPlatform.system}.default
+      }/bin/nvim -u NONE -i NONE -n --noplugin --cmd 'set nobackup nowritebackup noundofile noswapfile history=0 clipboard= nomodeline noexrc' --cmd 'lua vim.opt.runtimepath={vim.env.VIMRUNTIME}; vim.opt.packpath={}'";
       LANG = "en_US.UTF-8";
       LC_ALL = "en_US.UTF-8";
     };

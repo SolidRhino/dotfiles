@@ -42,11 +42,12 @@ PY_FIXTURE
 # parent directories. Copy only the generated config and start Fish in scratch.
 mkdir -p "$XDG_CONFIG_HOME/mise"
 install -m 600 "$files/.config/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.toml"
+sops_smoke=$(pwd)/tests/smoke-sops-editor.py
 (
   cd "$HOME"
   env -i HOME="$HOME" USER="$(id -un)" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" TERM="$TERM" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    MISE_GLOBAL_CONFIG_FILE="$XDG_CONFIG_HOME/mise/config.toml" \
-    "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g'
+    MISE_GLOBAL_CONFIG_FILE="$XDG_CONFIG_HOME/mise/config.toml" DOTFILES_SOPS_SMOKE="$sops_smoke" \
+    "$bin/fish" -lic 'command -q nvim; and command -q mise; and command -q git; and abbr --query g; and python3 "$DOTFILES_SOPS_SMOKE"'
 )
 echo "Fish startup and PATH OK"
 
