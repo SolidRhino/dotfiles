@@ -52,6 +52,7 @@ The tracked `identity.json` is a fictitious CI fixture. Your real configuration 
 - [Installation, personal configuration and recovery](docs/setup.md)
 - [macOS applications and cleanup](docs/macos.md)
 - [Firefox ESR, privacy settings and add-ons](docs/firefox.md)
+- [Local prompt library](docs/prompts.md)
 - [Maintenance, CI, commands and rollback](docs/maintenance.md)
 - [Repository guidelines for contributors and agents](AGENTS.md)
 
