@@ -12,7 +12,7 @@
 
 - Homebrew taps are immutable and pinned (`mutableTaps = false`). A clean existing Apple Silicon installation can be adopted; the old mutable tap directory is retained in a backup. No Intel prefix is installed. Third-party packages use package-level trust.
 - Setapp requires a signed-in account. The [Setapp CLI](https://github.com/maximlevey/setapp-cli) installs missing apps before removing undeclared ones; an empty declared list means remove all. No standalone apps are replaced.
-- The official VS Code app uses [nix4vscode](https://github.com/nix-community/nix4vscode) to pin stable extensions for its default local profile. Settings and extension data remain writable. Close VS Code before switching if possible; disable extension sync to avoid drift.
+- The official VS Code app uses [nix4vscode](https://github.com/nix-community/nix4vscode) to pin stable extensions for its default local profile. Settings and extension data remain writable. Before modifying extensions, the manager verifies that the installed editor matches the exact pinned version. Preview can still use the existing editor before Homebrew upgrades it. Close VS Code before switching if possible; disable extension sync to avoid drift.
 - Firefox ESR is managed by Home Manager, not Homebrew. Read the [Firefox configuration and migration guide](firefox.md) before switching.
 - [OrbStack](https://orbstack.dev/) is the Docker provider; Docker CLI, Compose, Buildx and DDEV are from Nix. Open OrbStack once before using DDEV. Project runtimes remain managed by mise (`mise install`).
 

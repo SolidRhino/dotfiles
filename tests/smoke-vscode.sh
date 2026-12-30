@@ -68,8 +68,13 @@ cat > "$DOTFILES_VSCODE_DATA/User/settings.json" <<'JSON'
 {"telemetry.telemetryLevel":"off","extensions.autoUpdate":false,"extensions.autoCheckUpdates":false,"update.mode":"none"}
 JSON
 # Every invocation by the actual reconciliation script must target the scratch
-# profile, including version/list/install/update/removal checks.
-cat > "$state/code" <<'SH'
+# profile. Mirror the bundle CLI layout and verified editor metadata so the
+# version check reads the same Info.plist as the downloaded official app.
+fixture_contents="$state/fixture/Visual Studio Code.app/Contents"
+fixture_cli="$fixture_contents/Resources/app/bin/code"
+mkdir -p "$(dirname "$fixture_cli")"
+cp "$app/Contents/Info.plist" "$fixture_contents/Info.plist"
+cat > "$fixture_cli" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 # In a local VS Code terminal, VSCODE_IPC_HOOK_CLI can route to a live
@@ -80,14 +85,22 @@ exec env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
   "$DOTFILES_VSCODE_BINARY" --user-data-dir "$DOTFILES_VSCODE_DATA" \
   --extensions-dir "$DOTFILES_VSCODE_EXTENSIONS" "$@"
 SH
-chmod +x "$state/code"
-reported=$("$state/code" --version)
+chmod +x "$fixture_cli"
+reported=$("$fixture_cli" --version)
 test "$(sed -n '1p' <<<"$reported")" = "$version"
-test -z "$("$state/code" --list-extensions --show-versions)"
-plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
+test -z "$("$fixture_cli" --list-extensions --show-versions)"
+plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$fixture_cli")
 test "$(jq '.install | length' <<<"$plan")" = "$(jq '.extensions | length' "$manifest")"
-"$manager" _vscode apply "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code" <<<"$plan"
-plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$state/code")
+# An incompatible pin must refuse apply before touching the scratch profile.
+wrong_manifest=$(jq '.editorVersion = "0.0.0"' "$manifest")
+if "$manager" _vscode apply "$wrong_manifest" --user "$(id -un)" --cli "$fixture_cli" <<<"$plan" >"$state/wrong-editor.log" 2>&1; then
+  echo "Unexpected success with an incompatible VS Code editor" >&2
+  exit 1
+fi
+grep -Fq 'does not match pinned version' "$state/wrong-editor.log"
+test -z "$("$fixture_cli" --list-extensions --show-versions)"
+"$manager" _vscode apply "$(cat "$manifest")" --user "$(id -un)" --cli "$fixture_cli" <<<"$plan"
+plan=$("$manager" _vscode plan "$(cat "$manifest")" --user "$(id -un)" --cli "$fixture_cli")
 jq -e '(.install | length) == 0 and (.remove | length) == 0' <<<"$plan" >/dev/null
 
 # Ensure the installed extensions are real writable directories, rather than

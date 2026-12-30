@@ -270,6 +270,17 @@ func TestVerifyArchives(t *testing.T) {
 	}
 }
 
+// Build an inert CLI in the same relative bundle layout as the installed app.
+func fixtureCLI(t *testing.T, root, version, body string) (cli, plist string) {
+	t.Helper()
+	contents := filepath.Join(root, "Visual Studio Code.app", "Contents")
+	cli = filepath.Join(contents, "Resources", "app", "bin", "code")
+	plist = filepath.Join(contents, "Info.plist")
+	write(t, cli, body, 0700)
+	write(t, plist, strings.Replace(plistXML, "1.150.1", version, 1), 0600)
+	return cli, plist
+}
+
 func TestApplyInstallBeforeRemoveAndFailClosed(t *testing.T) {
 	wanted := mustWanted(t)
 	before := map[string]string{"test.keep": "1.0.0", "test.extra": "1.0.0"}
@@ -295,8 +306,7 @@ func TestApplyInstallBeforeRemoveAndFailClosed(t *testing.T) {
 		"remove fails silently":      {[]map[string]string{before, after, after, after}, nil, nil, "does not match", [][]string{wantInstall, wantRemove}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cli := filepath.Join(t.TempDir(), "code")
-			write(t, cli, "", 0700)
+			cli, _ := fixtureCLI(t, t.TempDir(), fixtureManifest().EditorVersion, "")
 			var commands [][]string
 			var out bytes.Buffer
 			var checked bool
@@ -315,7 +325,7 @@ func TestApplyInstallBeforeRemoveAndFailClosed(t *testing.T) {
 				commands = append(commands, args)
 				return tc.installError
 			}}
-			err := r.apply(wanted, approved)
+			err := r.apply(wanted, approved, fixtureManifest().EditorVersion)
 			if tc.wantError == "" {
 				if err != nil || out.String() != "VS Code pinned extensions match.\n" {
 					t.Fatalf("unexpected apply result %v %q", err, out.String())
@@ -337,9 +347,10 @@ func TestRunPlanAndApplyInertCLI(t *testing.T) {
 	log := filepath.Join(home, "fixture-log")
 	t.Setenv("FIXTURE_STATE", state)
 	t.Setenv("FIXTURE_LOG", log)
+	t.Setenv("VSCODE_IPC_HOOK_CLI", "unexpected-remote-editor")
 	write(t, state, "test.extra@1.0.0\n", 0600)
-	cli := filepath.Join(home, "code")
-	write(t, cli, fakeShell(t)+`case "$*" in
+	cli, plist := fixtureCLI(t, home, "1.150.1", fakeShell(t)+`[[ -z "${VSCODE_IPC_HOOK_CLI:-}" ]] || exit 99
+case "$*" in
 "--list-extensions --show-versions")
   printf 'list\n' >> "$FIXTURE_LOG"
   while IFS= read -r line; do printf '%s\n' "$line"; done < "$FIXTURE_STATE"
@@ -350,7 +361,7 @@ func TestRunPlanAndApplyInertCLI(t *testing.T) {
   ;;
 *) exit 42;;
 esac
-`, 0700)
+`)
 	m := manifest{EditorVersion: "1.151.1", Extensions: []extension{}}
 	args := []string{"plan", jsonText(t, m), "--cli", cli, "--user", currentUser(t)}
 	var out bytes.Buffer
@@ -363,6 +374,18 @@ esac
 	}
 	args[0] = "apply"
 	out.Reset()
+	// Preview may run against an older editor before Homebrew updates it.
+	// Apply, however, must refuse every mutation until its exact pin exists.
+	if err := Run(args, strings.NewReader(raw), &out, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "1.150.1 does not match pinned version 1.151.1") {
+		t.Fatalf("unexpected editor mismatch: %v", err)
+	}
+	logged, err := os.ReadFile(log)
+	if err != nil || string(logged) != "list\n" {
+		t.Fatalf("mismatch reached the CLI: %v %q", err, logged)
+	}
+	write(t, plist, strings.Replace(plistXML, "1.150.1", m.EditorVersion, 1), 0600)
+
 	// An approved plan with an extra field is rejected, even if all the
 	// required fields otherwise match.
 	extra := strings.TrimSpace(raw)
@@ -397,6 +420,70 @@ esac
 	b, err = os.ReadFile(log)
 	if err != nil || string(b) != before {
 		t.Fatal("mismatched user reached CLI")
+	}
+}
+
+func TestApplyRefusesUnverifiableEditor(t *testing.T) {
+	wanted := mustWanted(t)
+	expected := fixtureManifest().EditorVersion
+	for name, modify := range map[string]func(*testing.T, string, string){
+		"missing cli": func(t *testing.T, cli, plist string) {
+			if err := os.Remove(cli); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"missing plist": func(t *testing.T, cli, plist string) {
+			if err := os.Remove(plist); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"malformed plist": func(t *testing.T, cli, plist string) { write(t, plist, "garbage", 0600) },
+		"invalid version": func(t *testing.T, cli, plist string) {
+			write(t, plist, strings.Replace(plistXML, "1.150.1", "unknown", 1), 0600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli, plist := fixtureCLI(t, t.TempDir(), expected, "")
+			modify(t, cli, plist)
+			r := runner{cli: cli, out: io.Discard, stderr: io.Discard,
+				list: func() (map[string]string, error) { t.Fatal("unverified editor reached inventory CLI"); return nil, nil },
+				verify: func(map[string]extension) error {
+					t.Fatal("unverified editor reached archive verification")
+					return nil
+				},
+				mutate: func(...string) error { t.Fatal("unverified editor reached mutation"); return nil }}
+			if err := r.apply(wanted, nil, expected); err == nil {
+				t.Fatal("accepted unverifiable editor")
+			}
+		})
+	}
+}
+
+func TestApplyStopsRemovalWhenEditorChangesAfterInstall(t *testing.T) {
+	wanted := mustWanted(t)
+	expected := fixtureManifest().EditorVersion
+	cli, plist := fixtureCLI(t, t.TempDir(), expected, "")
+	before := map[string]string{"test.keep": "1.0.0", "test.extra": "1.0.0"}
+	after := map[string]string{"test.keep": "2.0.0", "test.extra": "1.0.0"}
+	inventory := before
+	var commands [][]string
+	r := runner{cli: cli, out: io.Discard, stderr: io.Discard,
+		list:   func() (map[string]string, error) { return inventory, nil },
+		verify: func(map[string]extension) error { return nil },
+		mutate: func(args ...string) error {
+			commands = append(commands, args)
+			inventory = after
+			write(t, plist, plistXML, 0600)
+			return nil
+		},
+	}
+	err := r.apply(wanted, approval(t, wanted, before), expected)
+	if err == nil || !strings.Contains(err.Error(), "does not match pinned version") {
+		t.Fatalf("unexpected result: %v", err)
+	}
+	want := [][]string{{"--force", "--do-not-include-pack-dependencies", "--install-extension", pin}}
+	if !reflect.DeepEqual(commands, want) {
+		t.Fatalf("unexpected extension mutation(s) after version drift: %v", commands)
 	}
 }
 
