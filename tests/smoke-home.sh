@@ -115,6 +115,23 @@ gitconfig="$files/.config/git/config"
 test "$("$bin/git" config --file "$gitconfig" --get core.pager)" = delta
 test "$("$bin/git" config --file "$gitconfig" --get pull.rebase)" = true
 test "$("$bin/git" config --file "$gitconfig" --get gpg.format)" = ssh
+test "$("$bin/git" config --file "$gitconfig" --get commit.gpgsign)" = false
+signer=$("$bin/git" config --file "$gitconfig" --get gpg.ssh.program)
+sshconfig="$files/.ssh/config"
+# -G parses configuration without connecting to a host.
+settings=$("$bin/ssh" -G -F "$sshconfig" example 2>/dev/null)
+grep -qx 'user example' <<<"$settings"
+if [[ "$(uname -s)" == Darwin ]]; then
+  test "$signer" = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
+  grep -Fq 'Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock' <<<"$settings"
+else
+  test "${signer##*/}" = ssh-keygen
+  test -x "$signer"
+  if grep -qi '^[[:space:]]*IdentityAgent ' "$sshconfig"; then
+    echo 'Unexpected hardcoded SSH agent on Linux' >&2
+    exit 1
+  fi
+fi
 echo "Git settings OK"
 
 # The activation script references the generated YAML; copy only that data,

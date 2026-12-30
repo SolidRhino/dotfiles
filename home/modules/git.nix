@@ -1,6 +1,7 @@
 # Git. Home Manager writes ~/.config/git/config, which Git reads before
 # ~/.gitconfig, so no legacy file needs to stay around.
 {
+  config,
   pkgs,
   lib,
   identity,
@@ -8,8 +9,8 @@
 }:
 
 let
-  # 1Password ships the SSH signer outside the Nix store, so the path is fixed
-  # per platform. Darwin needs the full app; Linux uses the .deb/.rpm layout.
+  # 1Password ships its signer outside the Nix store. This path is only
+  # selected on hosts that use its agent (Linux uses the .deb/.rpm layout).
   opSshSign =
     if pkgs.stdenv.hostPlatform.isDarwin then
       "/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
@@ -37,9 +38,9 @@ in
           email = gitEmail;
         }
         // lib.optionalAttrs sign {
-          # Public key only. The private half stays in the 1Password agent and
-          # never enters the store.
-          signingkey = publicKey;
+          # Public key only. The private half must be available to the selected
+          # agent, never in the store. Keep 1Password's existing key syntax.
+          signingkey = if config.dotfiles.ssh.use1PasswordAgent then publicKey else "key::${publicKey}";
         };
 
         init.defaultBranch = "main";
@@ -114,7 +115,9 @@ in
     # ~/.config/git/allowed_signers and points `gpg.ssh.allowedSignersFile` at it.
     signing = {
       format = "ssh";
-      signer = opSshSign;
+      # Otherwise Home Manager uses its OpenSSH ssh-keygen, which reads the
+      # normal SSH_AUTH_SOCK. Missing keys still cause signed commits to fail.
+      signer = lib.mkIf config.dotfiles.ssh.use1PasswordAgent opSshSign;
 
       # Deliberately not `key`: that writes user.signingKey, which must stay the
       # public key from user.signingkey above, not the identity column.

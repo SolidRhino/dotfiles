@@ -57,6 +57,12 @@ The backup uses schema version 1 (legacy unversioned files remain compatible). R
 
 For Firefox extension settings, see [Firefox backup and recovery](firefox.md#extension-settings-backup).
 
+## SSH and Git signing
+
+macOS keeps using the 1Password SSH agent and Git signer by default. Ordinary Linux hosts use the SSH agent available through `SSH_AUTH_SOCK` and OpenSSH's `ssh-keygen` for Git signing. If your personal configuration contains a public signing key, commits still require a signature: load the corresponding private key into your Linux agent (for example with `ssh-add`) or use an authorized forwarded agent. A missing key causes the commit to fail, not become unsigned. Keep private keys out of Nix and personal backups.
+
+Linux hosts with the standard 1Password desktop application installed separately may opt in by setting the Home Manager option `dotfiles.ssh.use1PasswordAgent = true;`. This selects `~/.1password/agent.sock` and `/opt/1Password/op-ssh-sign`; enable the app's SSH agent and ensure those paths exist before using the option. The repository does not install 1Password on Linux. For a standalone checkout, put the option in `home/standalone.nix` in a host-specific checkout, or set it in your own Home Manager host module. For an integrated NixOS host, set `home-manager.users.<username>.dotfiles.ssh.use1PasswordAgent = true;` in the private host configuration. These choices do not change the personal JSON schema or require a private signing key in that file.
+
 ## NixOS
 
 For NixOS, import the shared module in a separate private host flake; the host defines its own boot, hardware and network configuration. Use non-secret personal data only:
