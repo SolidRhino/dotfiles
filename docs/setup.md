@@ -40,7 +40,7 @@ Always review the preview before switching. macOS activates nix-darwin and Home 
 
 ## Personal configuration and recovery
 
-`identity.json` is fictitious data for public CI. Your own `personal.json` lives **outside Git**, normally at `~/.config/nix-dotfiles/personal.json` (mode `0600`). Override its location with `DOTFILES_PERSONAL_FILE`. The Mac username and hostname must match the machine.
+`identity.json` is fictitious data for public CI. Your own `personal.json` lives **outside Git**, normally at `~/.config/nix-dotfiles/personal.json` (mode `0600`). Override its location with `DOTFILES_PERSONAL_FILE`. The Mac username and hostname must match the machine. On Linux, keep the explicit `homebrew` inventory fields (`casks`, `setappApps`, and `masApps`); they may be empty (two arrays and an object). A Mac-to-Linux restore preserves the Mac app inventory. A Linux-only backup does not satisfy the Mac application requirements: review or add the required VS Code and Setapp casks before using it on macOS.
 
 Only non-secret identity and app choices belong in this file. Never store passwords, API tokens or private keys in it: the local Nix store is readable by other local users. Do not upload personal builds to public caches. Use a password manager or a runtime secret manager for actual secrets.
 
