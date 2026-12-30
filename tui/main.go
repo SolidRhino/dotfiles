@@ -35,7 +35,7 @@ var sections = []section{
 		{"Generate local key", "Create an age key outside Git; never replace one", "key-generate", true},
 		{"Import recovery key", "Import from a local private file; no password manager dependency", "key-import", true},
 		{"Encrypt personal configuration", "Save a whole-file encrypted backup under a neutral label", "encrypt", true},
-		{"Verify encrypted backup", "Decrypt privately and compare with the current local file", "verify", false},
+		{"Verify encrypted backup", "Decrypt and validate privately, then compare with the local file", "verify", false},
 		{"Restore encrypted backup", "Validate before replacing the local file; no activation", "restore", true},
 		{"Back up Firefox add-on settings", "Encrypt browser add-on exports separately from identity", "firefox-backup", true},
 		{"Restore Firefox add-on settings", "Restore private exports for import in Firefox", "firefox-restore", true},
