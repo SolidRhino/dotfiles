@@ -36,7 +36,7 @@ just diff
 just switch
 ```
 
-Always review the preview before switching. macOS activates nix-darwin and Home Manager together; Linux activates standalone Home Manager.
+Always review the preview before switching. macOS activates nix-darwin and Home Manager together; non-NixOS Linux activates standalone Home Manager. On NixOS, this repository's switch is refused: use your separate host flake instead.
 
 ## Personal configuration and recovery
 
@@ -66,5 +66,7 @@ modules = [
   (inputs.dotfiles.lib.mkNixosModule (builtins.fromJSON (builtins.readFile ./personal.json)))
 ];
 ```
+
+Build and preview commands in this checkout target standalone Home Manager on Linux; they are not NixOS system previews. To avoid replacing the integrated Home Manager profile, every Dotfiles Manager activation entry point (TUI, CLI and `just switch`) refuses NixOS hosts. Review, build and switch the NixOS system from the private hardware-aware host flake instead.
 
 See [Rollback](maintenance.md#rollback) for recovering a previous generation.
