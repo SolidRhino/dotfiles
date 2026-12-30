@@ -173,6 +173,170 @@ func TestBackupPicker(t *testing.T) {
 	}
 }
 
+func TestAgeKeyPathAcrossFirstActivation(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("SOPS_AGE_KEY_FILE", "")
+	t.Setenv("DOTFILES_PERSONAL_FILE", "")
+
+	// A fresh Mac must behave the same as Linux and as the first HM session.
+	want := filepath.Join(home, ".config", "sops", "age", "keys.txt")
+	for _, goos := range []string{"darwin", "linux"} {
+		before, err := keyPathForOS(root, goos)
+		expected, pathErr := resolved(want)
+		if err != nil || pathErr != nil || before != expected {
+			t.Fatal("wrong age key path before activation", err, pathErr)
+		}
+	}
+	personal, err := personalPath(root)
+	expectedPersonal, pathErr := resolved(filepath.Join(home, ".config", "nix-dotfiles", "personal.json"))
+	if err != nil || pathErr != nil || personal != expectedPersonal {
+		t.Fatal("personal config and key do not share the XDG base", err, pathErr)
+	}
+
+	// Generate only a disposable key and prove that the manager's actual
+	// SOPS encrypt/decrypt round-trip survives the environment change.
+	if err := os.MkdirAll(filepath.Dir(want), 0700); err != nil {
+		t.Fatal(err)
+	}
+	recipients := makeKey(t, root, want)
+	plain := []byte("synthetic recovery fixture")
+	cipher, err := encrypt(root, plain, recipients)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	after, err := keyPath(root)
+	expected, pathErr := resolved(want)
+	if err != nil || pathErr != nil || after != expected {
+		t.Fatal("age key path changed after activation", err, pathErr)
+	}
+	got, err := decrypt(root, cipher)
+	if err != nil || !bytes.Equal(plain, got) {
+		t.Fatal("backup recovery failed after activation", err)
+	}
+}
+
+func TestLegacyDarwinAgeKeyPath(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("SOPS_AGE_KEY_FILE", "")
+	legacy := filepath.Join(home, "Library", "Application Support", "sops", "age", "keys.txt")
+	preferred := filepath.Join(home, ".config", "sops", "age", "keys.txt")
+	writeFixture := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("inert key location fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkPath := func(path string) {
+		t.Helper()
+		want, err := resolved(path)
+		got, keyErr := keyPathForOS(root, "darwin")
+		if err != nil || keyErr != nil || got != want {
+			t.Fatal("did not preserve selected age key path", err, keyErr)
+		}
+	}
+	writeFixture(legacy)
+	checkPath(legacy)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	checkPath(legacy)
+	if _, err := os.Lstat(preferred); !os.IsNotExist(err) {
+		t.Fatal("legacy key unexpectedly migrated")
+	}
+
+	// The file may not be a symlink or accessible to other users.
+	if err := os.Chmod(legacy, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keyPathForOS(root, "darwin"); err == nil {
+		t.Fatal("accepted unsafe legacy age key")
+	}
+	if err := os.Chmod(legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Never decide between separately stored keys. An explicit override
+	// remains authoritative even if both candidates or a custom XDG exist.
+	writeFixture(preferred)
+	if _, err := keyPathForOS(root, "darwin"); err == nil || !strings.Contains(err.Error(), "SOPS_AGE_KEY_FILE") {
+		t.Fatal("distinct key files were not rejected with explicit override guidance")
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", legacy)
+	checkPath(legacy)
+	t.Setenv("SOPS_AGE_KEY_FILE", preferred)
+	checkPath(preferred)
+	t.Setenv("SOPS_AGE_KEY_FILE", "")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "custom-config"))
+	checkPath(legacy)
+	custom := filepath.Join(home, "custom-config", "sops", "age", "keys.txt")
+	writeFixture(custom)
+	if _, err := keyPathForOS(root, "darwin"); err == nil {
+		t.Fatal("custom XDG and legacy key collision was silently accepted")
+	}
+	// Linux must only use its XDG path, never inspect the macOS location.
+	got, err := keyPathForOS(root, "linux")
+	want, pathErr := resolved(custom)
+	if err != nil || pathErr != nil || got != want {
+		t.Fatal("wrong Linux XDG key path", err, pathErr)
+	}
+	for _, path := range []string{legacy, preferred, custom} {
+		st, err := os.Lstat(path)
+		if err != nil || st.Mode().Perm() != 0600 {
+			t.Fatal("existing key file changed", err)
+		}
+	}
+}
+
+func TestLegacyAgeKeyAlias(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	legacyBase := filepath.Join(home, "Library", "Application Support")
+	legacy := filepath.Join(legacyBase, "sops", "age", "keys.txt")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("inert key location fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// An alias in an ancestor directory still identifies one actual file.
+	// Keep it usable instead of reporting two conflicting identities.
+	config := filepath.Join(home, ".config")
+	if err := os.Symlink(legacyBase, config); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("SOPS_AGE_KEY_FILE", "")
+	got, err := keyPathForOS(root, "darwin")
+	want, pathErr := resolved(legacy)
+	if err != nil || pathErr != nil || got != want {
+		t.Fatal("same physical age key was treated as a collision", err, pathErr)
+	}
+}
+
 func TestPathsAndAtomicWrites(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")

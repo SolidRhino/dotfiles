@@ -98,33 +98,77 @@ func privatePath(root, path string) (string, error) {
 	}
 	return path, nil
 }
+
+// Home Manager later exports XDG_CONFIG_HOME=$HOME/.config. Use that
+// same fallback before the first activation, including on macOS, where
+// os.UserConfigDir would otherwise select ~/Library/Application Support.
+func configHome() (string, error) {
+	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
+		return base, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config"), nil
+}
+
 func personalPath(root string) (string, error) {
 	if path := os.Getenv("DOTFILES_PERSONAL_FILE"); path != "" {
 		return privatePath(root, path)
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".config")
+	base, err := configHome()
+	if err != nil {
+		return "", err
 	}
 	return privatePath(root, filepath.Join(base, "nix-dotfiles", "personal.json"))
 }
+
 func keyPath(root string) (string, error) {
+	return keyPathForOS(root, runtime.GOOS)
+}
+
+func keyPathForOS(root, goos string) (string, error) {
 	if path := os.Getenv("SOPS_AGE_KEY_FILE"); path != "" {
 		return privatePath(root, path)
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		var err error
-		base, err = os.UserConfigDir()
-		if err != nil {
-			return "", err
-		}
+	base, err := configHome()
+	if err != nil {
+		return "", err
 	}
-	return privatePath(root, filepath.Join(base, "sops", "age", "keys.txt"))
+	preferred, err := privatePath(root, filepath.Join(base, "sops", "age", "keys.txt"))
+	if err != nil || goos != "darwin" {
+		return preferred, err
+	}
+
+	// Older macOS bootstrap sessions used Go's platform config directory
+	// when XDG_CONFIG_HOME was not yet set. Keep a single existing legacy
+	// key usable in place; never copy, move, replace or generate over it.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	legacy := filepath.Join(home, "Library", "Application Support", "sops", "age", "keys.txt")
+	if _, err := os.Lstat(legacy); os.IsNotExist(err) {
+		return preferred, nil
+	} else if err != nil {
+		return "", err
+	}
+	legacy, err = privatePath(root, legacy)
+	if err != nil {
+		return "", errors.New("legacy macOS age key is not a safe private file; inspect it or set SOPS_AGE_KEY_FILE explicitly")
+	}
+	if preferred == legacy {
+		return preferred, nil // Both paths resolve to the same file.
+	}
+	if _, err := os.Lstat(preferred); os.IsNotExist(err) {
+		return legacy, nil
+	} else if err != nil {
+		return "", err
+	}
+	// Distinct files may hold different recovery keys. Do not silently
+	// select one, even if they happen to have identical contents.
+	return "", errors.New("both the XDG and legacy macOS age key files exist; set SOPS_AGE_KEY_FILE to the intended key")
 }
 func readPrivate(root, path string) ([]byte, error) {
 	p, e := privatePath(root, path)
