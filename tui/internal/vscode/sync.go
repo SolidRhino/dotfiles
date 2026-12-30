@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -235,8 +236,8 @@ func plan(wanted map[string]extension, current map[string]string) reconciliation
 	return p
 }
 
-// macOS bundle plist may be XML or binary. Doctor decodes it without
-// launching VS Code or inspecting shell/profile data.
+// macOS bundle plist may be XML or binary. Read it without launching
+// VS Code, using the same metadata for diagnostics and mutation guards.
 func editorVersion(cli string) (*string, error) {
 	if !executable(cli) {
 		return nil, nil
@@ -370,12 +371,22 @@ type runner struct {
 	verify func(map[string]extension) error
 }
 
+func (r runner) command(args ...string) *exec.Cmd {
+	cmd := exec.Command(r.cli, args...)
+	// The official CLI may otherwise delegate to a remote editor when
+	// invoked in an integrated terminal, bypassing our checked local app.
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, "VSCODE_IPC_HOOK_CLI=")
+	})
+	return cmd
+}
+
 func (r runner) installed() (map[string]string, error) {
 	if r.list != nil {
 		return r.list()
 	}
 	if executable(r.cli) {
-		cmd := exec.Command(r.cli, "--list-extensions", "--show-versions")
+		cmd := r.command("--list-extensions", "--show-versions")
 		cmd.Stderr = r.stderr
 		output, err := cmd.Output()
 		if err != nil {
@@ -385,11 +396,30 @@ func (r runner) installed() (map[string]string, error) {
 	}
 	return localInventory(r.root)
 }
-func (r runner) run(args ...string) error {
+func (r runner) requireEditorVersion(expected string) error {
+	actual, err := editorVersion(r.cli)
+	if err != nil {
+		return fmt.Errorf("Cannot verify VS Code editor version: %w", err)
+	}
+	if actual == nil {
+		return errors.New("VS Code CLI missing after Homebrew activation.")
+	}
+	if *actual != expected {
+		return fmt.Errorf("VS Code editor version %s does not match pinned version %s; run just diff again.", *actual, expected)
+	}
+	return nil
+}
+
+func (r runner) run(expected string, args ...string) error {
+	// The app can change after the initial check; recheck immediately before
+	// each install or uninstall rather than relying on a stale preview.
+	if err := r.requireEditorVersion(expected); err != nil {
+		return err
+	}
 	if r.mutate != nil {
 		return r.mutate(args...)
 	}
-	cmd := exec.Command(r.cli, args...)
+	cmd := r.command(args...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = r.out, r.stderr, os.Stdin
 	return cmd.Run()
 }
@@ -432,9 +462,9 @@ func subset(ids, approved []string) bool {
 
 // apply uses a newly computed plan, never the untrusted input fields, to
 // direct mutations. Reject any discrepancy before verifying/installing.
-func (r runner) apply(wanted map[string]extension, approved any) error {
-	if !executable(r.cli) {
-		return errors.New("VS Code CLI missing after Homebrew activation.")
+func (r runner) apply(wanted map[string]extension, approved any, expected string) error {
+	if err := r.requireEditorVersion(expected); err != nil {
+		return err
 	}
 	current, err := r.installed()
 	if err != nil {
@@ -460,7 +490,7 @@ func (r runner) apply(wanted map[string]extension, approved any) error {
 		for _, i := range p.Install {
 			args = append(args, "--install-extension", wanted[i.ID].VSIX)
 		}
-		if err := r.run(args...); err != nil {
+		if err := r.run(expected, args...); err != nil {
 			return err
 		}
 	}
@@ -478,7 +508,7 @@ func (r runner) apply(wanted map[string]extension, approved any) error {
 		if _, ok := after[key]; !ok {
 			continue
 		}
-		if err := r.run("--uninstall-extension", key); err != nil {
+		if err := r.run(expected, "--uninstall-extension", key); err != nil {
 			return err
 		}
 		after, err = r.installed()
@@ -580,7 +610,7 @@ func Run(args []string, in io.Reader, out, stderr io.Writer) error {
 		var approved any
 		err = decode(in, &approved)
 		if err == nil {
-			err = r.apply(wanted, approved)
+			err = r.apply(wanted, approved, m.EditorVersion)
 		}
 	}
 	if err != nil {
