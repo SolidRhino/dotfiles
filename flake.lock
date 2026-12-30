@@ -472,11 +472,11 @@
         "refine": "refine"
       },
       "locked": {
-        "lastModified": 1798616945,
-        "narHash": "sha256-myBUvt+eotVSk72w7fvozum/sZ8wkv2ae+0psR27Cus=",
+        "lastModified": 1798632399,
+        "narHash": "sha256-KcX2zT19zyAZeZxKbfgXF3IJix039XVZDMxHRqvbD64=",
         "owner": "SolidRhino",
         "repo": "nixvim",
-        "rev": "cc2921b0757839dfbb81d9df170adb06973190ac",
+        "rev": "36f2ab2f2ac75fbca478c1b4d86bbb1762d6f570",
         "type": "github"
       },
       "original": {
