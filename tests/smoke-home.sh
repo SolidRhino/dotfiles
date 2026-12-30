@@ -56,6 +56,30 @@ if [[ "$(uname -s)" == Darwin ]]; then
     test -x "$bin/$command"
   done
   echo "Global language servers OK"
+  # PromptShelf and its CLI share the unmodified signed release bundle.
+  app="$generation/home-path/Applications/PromptShelf.app"
+  codesign --verify --deep --strict "$app"
+  export SHELF_NO_UPDATE_CHECK=1 PROMPTSHELF_CONFIG_DIR="$XDG_CONFIG_HOME/promptshelf" PROMPTSHELF_STATE_DIR="$XDG_STATE_HOME/promptshelf"
+  "$bin/shelf" --version | grep -E '^shelf [0-9]+\.[0-9]+\.[0-9]+$'
+  mkdir -p "$PROMPTSHELF_CONFIG_DIR" "$state/prompt-library/templates"
+  cat >"$PROMPTSHELF_CONFIG_DIR/config.toml" <<EOF_PROMPT
+[[library]]
+name = "personal"
+path = "$state/prompt-library"
+personal = true
+trusted = false
+[agents]
+allow_writes = false
+EOF_PROMPT
+  cat >"$state/prompt-library/templates/check.md" <<'EOF_PROMPT'
+---
+id: check
+title: Test prompt
+---
+Review {{change}}.
+EOF_PROMPT
+  test "$("$bin/shelf" fill check --var change=fixture)" = 'Review fixture.'
+  echo "PromptShelf signed app and isolated CLI OK"
   # Retain Docker/DDEV client tooling, not the removed local engines.
   for command in docker ddev; do
     test -x "$bin/$command"

@@ -12,6 +12,11 @@
 }:
 
 {
+  # The pinned release is updated by Nix, not by the CLI.
+  home.sessionVariables = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+    SHELF_NO_UPDATE_CHECK = "1";
+  };
+
   home.packages =
     with pkgs;
     [
@@ -95,6 +100,7 @@
       pam-reattach
       pkgconf
       pngpaste
+      (callPackage ../../nix/promptshelf.nix { })
       sbcl
       shfmt
       zig
