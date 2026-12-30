@@ -87,7 +87,7 @@ jobs:
           fi
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
-      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
       - name: Check the exact wrapped editor early
         if: matrix.system == 'aarch64-linux'
         shell: bash
