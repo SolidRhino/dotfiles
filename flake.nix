@@ -71,12 +71,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # omp as a prebuilt release binary, refreshed every two hours by that flake's
-    # own CI. nixpkgs builds omp from Rust source and lags stable, and the
-    # upstream flake refuses to publish a binary cache, so both are worse here.
-    # `follows` keeps this repo on one nixpkgs pin.
+    # Use upstream's prebuilt stable-release flake, not its source-build branch.
+    # Keep the input name to preserve the OMP update group and public modules.
+    # `follows` keeps this repo on one modern nixpkgs pin.
     omp-nix = {
-      url = "github:SolidRhino/omp-nix";
+      url = "github:can1357/oh-my-pi/nix-release";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

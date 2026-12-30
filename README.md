@@ -4,7 +4,7 @@ Reproducible configuration for Apple Silicon macOS and Linux, managed with Nix.
 
 - **macOS:** nix-darwin, Home Manager, pinned Homebrew taps, Setapp and managed VS Code/Firefox settings.
 - **Linux:** standalone Home Manager for x86_64 and aarch64, plus a reusable NixOS module.
-- **Development:** [Nixvim](https://github.com/SolidRhino/nixvim), [OMP](https://github.com/SolidRhino/omp-nix), Claude Code, Fish and mise.
+- **Development:** [Nixvim](https://github.com/SolidRhino/nixvim), [OMP](https://github.com/can1357/oh-my-pi#nix), Claude Code, Fish and mise.
 
 ## Getting started
 
