@@ -16,7 +16,8 @@
 | `just diff` | Preview system and app changes |
 | `just switch` | Activate the reviewed configuration |
 | `just doctor` | Read-only diagnostics |
-| `just backup` | Back up app preferences with Mackup (macOS) |
+| `just backup` | Back up allowlisted app preferences with Mackup (macOS) |
+| `just backup-test` | Audit the Mackup policy; exercise backup with a disposable HOME on macOS |
 | `just inputs` | Show locked inputs |
 | `just update` | Update the lockfile locally |
 | `just clean` | Collect old generations, keeping five |
@@ -60,6 +61,12 @@ The manager uses a responsive menu, contextual command hints and terminal-only s
 For a direct backup operation, use e.g. `nix run --no-update-lock-file .#dotfiles -- verify --backup macbook` (replace the label with your backup's label). The CLI and TUI share the same Go command handling and guarded Git synchronization. Rebuild, Setapp and VS Code reconciliation, and Firefox profile diagnostics live in the Go manager. The rebuild still uses the exact locked source for every app operation. The same Go validator handles private configuration and encrypted recovery, and the same manager checks lock-update scopes. Homebrew install-only activation (the manager handles guarded cleanup), private source bootstrap, and other small Nix/system helpers remain separate; `just doctor` checks prerequisites before evaluating the flake; `just update` is the lockfile repair entry point.
 
 Use arrow keys (or `j`/`k`), Enter to select, Esc to go back and `q` to quit. Starting the manager never activates the system or commits changes.
+
+## App preference backups (macOS)
+
+`just backup` uses Mackup in copy mode with a **non-empty allowlist** and repository-owned application definitions under [`home/mackup/`](../home/mackup/). The only backed-up files are macOS keyboard bindings and shortcut preferences, Rectangle's window-management preference plist, and selected IntelliJ IDEA editor appearance, color scheme and keymap-selection XML files for the two declared IDE versions. Review each new path individually before adding it. Do not select entire application support, configuration or credential directories. Developer tools, browser profiles, secrets, and broad IDE settings are intentionally excluded; use the existing encrypted recovery workflow, app sync where appropriate, or the password manager for those data. Individual preference files are copied as-is, not scrubbed or encrypted by Mackup, so never put credentials into an allowlisted file.
+
+The new backup destination is `Mackup-Preferences` in iCloud Drive. The old `Mackup` directory may contain sensitive files from earlier backups: the new policy does not inspect, migrate or remove it. Do not use the old backup for automatic restore; review it separately before deciding whether to remove it, and rotate any credentials that may have been exposed. On a replacement Mac, first activate the reviewed dotfiles policy, then restore only the explicitly allowlisted preference files from the new destination. A named-application command such as `mackup backup codex` bypasses Mackup's allowlist, so use `just backup` rather than the raw command. The wrapper refuses a missing or stale activated policy, altered application definitions and non-regular preference files, and symlinks or non-directory ancestors anywhere below HOME in each source or destination path, including the iCloud backup root. A nonstandard symlinked iCloud location is refused rather than silently redirected. `just backup-test` verifies the policy and, on macOS, invokes the actual backup command against a disposable HOME and local synthetic iCloud directory; it cannot access real app preferences or backup contents.
 
 ## Privacy checks
 

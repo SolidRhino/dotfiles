@@ -66,6 +66,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
     test ! -x "$bin/$command"
   done
   echo "Docker client and DDEV retained; removed Nix engines absent"
+  python3 -B tests/test-mackup.py --generated-home "$files"
   manifest="$files/.config/vscode/nix4vscode-extensions.json"
   test -f "$manifest"
   "$manager/bin/dotfiles" _vscode check "$(cat "$manifest")"
