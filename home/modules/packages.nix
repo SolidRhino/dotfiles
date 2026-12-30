@@ -13,7 +13,7 @@
 
 {
   # The pinned release is updated by Nix, not by the CLI.
-  home.sessionVariables = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+  home.sessionVariables = {
     SHELF_NO_UPDATE_CHECK = "1";
   };
 
@@ -45,6 +45,7 @@
       # The custom, reproducible Neovim configuration is maintained separately.
       nixvim.packages.${pkgs.stdenv.hostPlatform.system}.default
       opencode
+      (callPackage ../../nix/promptshelf.nix { })
       ripgrep
       rust-analyzer
       rustc
@@ -100,7 +101,6 @@
       pam-reattach
       pkgconf
       pngpaste
-      (callPackage ../../nix/promptshelf.nix { })
       sbcl
       shfmt
       zig

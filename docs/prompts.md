@@ -1,6 +1,6 @@
 # Local prompt library
 
-On macOS, Home Manager installs the pinned, signed PromptShelf app and the `shelf` CLI from the same upstream release. The checkout of your prompt library is separate from these public dotfiles. No authentication, personal Git remote, or prompt content belongs in the Nix configuration.
+Home Manager installs PromptShelf and the `shelf` CLI on macOS and Linux from the same pinned stable upstream release. macOS retains the official signed and notarized app; x86_64 and aarch64 Linux build the desktop app and its embedded CLI directly from the pinned source with Nix. On Linux, automated paste requires X11; on Wayland, copy to the clipboard instead. The checkout of your prompt library is separate from these public dotfiles. No authentication, personal Git remote, or prompt content belongs in the Nix configuration.
 
 Clone your own private Markdown repository into `~/ai-prompts` using your normal Git authentication. Obsidian, VS Code and Nixvim can also open the same folder without conversion.
 

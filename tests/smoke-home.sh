@@ -50,19 +50,17 @@ install -m 600 "$files/.config/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.t
 )
 echo "Fish startup and PATH OK"
 
+# Both platforms expose the CLI and desktop from the same package.
 if [[ "$(uname -s)" == Darwin ]]; then
-  # Other editors and agents still get the global commands former mise LSPs supplied.
-  for command in bash-language-server fish-lsp gopls pyright typescript-language-server vscode-css-language-server vscode-html-language-server vscode-json-language-server vscode-eslint-language-server yaml-language-server; do
-    test -x "$bin/$command"
-  done
-  echo "Global language servers OK"
-  # PromptShelf and its CLI share the unmodified signed release bundle.
-  app="$generation/home-path/Applications/PromptShelf.app"
-  codesign --verify --deep --strict "$app"
-  export SHELF_NO_UPDATE_CHECK=1 PROMPTSHELF_CONFIG_DIR="$XDG_CONFIG_HOME/promptshelf" PROMPTSHELF_STATE_DIR="$XDG_STATE_HOME/promptshelf"
-  "$bin/shelf" --version | grep -E '^shelf [0-9]+\.[0-9]+\.[0-9]+$'
-  mkdir -p "$PROMPTSHELF_CONFIG_DIR" "$state/prompt-library/templates"
-  cat >"$PROMPTSHELF_CONFIG_DIR/config.toml" <<EOF_PROMPT
+  codesign --verify --deep --strict "$generation/home-path/Applications/PromptShelf.app"
+else
+  test -x "$bin/promptshelf-desktop"
+  test -n "$(find -L "$generation/home-path/share/applications" -name '*.desktop' -exec grep -El '^Exec=promptshelf-desktop([[:space:]]|$)' {} +)"
+fi
+export SHELF_NO_UPDATE_CHECK=1 PROMPTSHELF_CONFIG_DIR="$XDG_CONFIG_HOME/promptshelf" PROMPTSHELF_STATE_DIR="$XDG_STATE_HOME/promptshelf"
+"$bin/shelf" --version | grep -E '^shelf [0-9]+\.[0-9]+\.[0-9]+$'
+mkdir -p "$PROMPTSHELF_CONFIG_DIR" "$state/prompt-library/templates"
+cat >"$PROMPTSHELF_CONFIG_DIR/config.toml" <<EOF_PROMPT
 [[library]]
 name = "personal"
 path = "$state/prompt-library"
@@ -71,15 +69,22 @@ trusted = false
 [agents]
 allow_writes = false
 EOF_PROMPT
-  cat >"$state/prompt-library/templates/check.md" <<'EOF_PROMPT'
+cat >"$state/prompt-library/templates/check.md" <<'EOF_PROMPT'
 ---
 id: check
 title: Test prompt
 ---
 Review {{change}}.
 EOF_PROMPT
-  test "$("$bin/shelf" fill check --var change=fixture)" = 'Review fixture.'
-  echo "PromptShelf signed app and isolated CLI OK"
+test "$("$bin/shelf" fill check --var change=fixture)" = 'Review fixture.'
+echo "PromptShelf desktop package and isolated CLI OK"
+
+if [[ "$(uname -s)" == Darwin ]]; then
+  # Other editors and agents still get the global commands former mise LSPs supplied.
+  for command in bash-language-server fish-lsp gopls pyright typescript-language-server vscode-css-language-server vscode-html-language-server vscode-json-language-server vscode-eslint-language-server yaml-language-server; do
+    test -x "$bin/$command"
+  done
+  echo "Global language servers OK"
   # Retain Docker/DDEV client tooling, not the removed local engines.
   for command in docker ddev; do
     test -x "$bin/$command"
