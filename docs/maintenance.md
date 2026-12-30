@@ -21,7 +21,7 @@
 | `just update` | Update the lockfile locally |
 | `just clean` | Collect old generations, keeping five |
 
-Build and preview try a safe Git fast-forward; dirty or divergent checkouts stay local. The switch uses the exact previewed source and requires a fresh preview if tracked configuration changes. Nix does not update the lockfile during build or activation.
+Build and preview try a safe Git fast-forward; dirty or divergent checkouts stay local. The switch uses the exact previewed source and requires a fresh preview if tracked configuration changes. Nix does not update the lockfile during build or activation. On NixOS, the CLI, TUI and Just wrapper refuse standalone Home Manager activation. Build and preview in this checkout still target standalone Home Manager, not the NixOS system; use the separate private host flake for system changes.
 
 ## Native smoke tests
 

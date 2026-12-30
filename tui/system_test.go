@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -204,10 +203,56 @@ func TestBuildDiffAndSwitchDispatcher(t *testing.T) {
 	}
 }
 
-func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
-	if _, err := os.Stat("/etc/NIXOS"); runtime.GOOS == "linux" && err == nil {
-		t.Skip("TUI activation is intentionally refused on NixOS")
+func TestSharedSwitchGuard(t *testing.T) {
+	for _, tc := range []struct {
+		name, platform string
+		markerErr      error
+		wantError      string
+	}{
+		{"nixos", "linux", nil, "use the private NixOS host flake"},
+		{"unknown-linux", "linux", os.ErrPermission, "refusing standalone activation"},
+		{"standalone-linux", "linux", os.ErrNotExist, ""},
+		{"darwin", "darwin", nil, ""},
+	} {
+		for _, menu := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/menu=%t", tc.name, menu), func(t *testing.T) {
+				root := t.TempDir()
+				var out bytes.Buffer
+				c := console{bufio.NewReader(strings.NewReader("y\n")), &out}
+				rebuildCalled := false
+				markerChecked := false
+				err := systemActionWithRebuild(root, "switch", c, menu,
+					func(root, mode string, env []string, in io.Reader, out, stderr io.Writer) error {
+						rebuildCalled = true
+						if mode != "switch" {
+							t.Fatalf("unexpected action %s", mode)
+						}
+						return nil
+					}, func() error {
+						return guardStandaloneSwitch(tc.platform, func(path string) (os.FileInfo, error) {
+							if path != "/etc/NIXOS" {
+								t.Fatalf("unexpected marker path %s", path)
+							}
+							markerChecked = true
+							return nil, tc.markerErr
+						})
+					})
+				if tc.wantError != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantError) || rebuildCalled || out.Len() != 0 {
+						t.Fatalf("guard did not refuse before confirmation/rebuild: %v, %t, %q", err, rebuildCalled, out.String())
+					}
+				} else if err != nil || !rebuildCalled {
+					t.Fatalf("supported platform blocked: %v", err)
+				}
+				if markerChecked != (tc.platform == "linux") {
+					t.Fatal("marker checked on unexpected platform")
+				}
+			})
+		}
 	}
+}
+
+func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
 	root := t.TempDir()
 	for _, key := range []string{"DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP"} {
 		t.Setenv(key, "1")
@@ -224,7 +269,7 @@ func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
 				}
 				fmt.Fprintf(out, "%s,%s,%s\n", values["DOTFILES_CONFIRM_ZAP"], values["DOTFILES_CONFIRM_SETAPP_CLEANUP"], values["DOTFILES_CONFIRM_VSCODE_CLEANUP"])
 				return nil
-			})
+			}, func() error { return nil })
 		return out.String(), err
 	}
 	if out, err := run(true, "n\n"); err == nil || strings.Contains(out, "1,1,1") || strings.Contains(out, ",,\n") {

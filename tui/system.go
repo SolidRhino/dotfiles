@@ -239,17 +239,39 @@ func isSystemAction(name string) bool {
 	return false
 }
 
-func systemAction(root, name string, c console, menu bool) error {
-	return systemActionWithRebuild(root, name, c, menu, nil)
+// A NixOS host imports this repository through its own private, hardware-aware
+// flake. The standalone Home Manager switch must never overwrite that profile.
+func guardStandaloneSwitch(platform string, stat func(string) (os.FileInfo, error)) error {
+	if platform != "linux" {
+		return nil
+	}
+	_, err := stat("/etc/NIXOS")
+	if err == nil {
+		return errors.New("this checkout's switch targets standalone Home Manager, not the NixOS system; use the private NixOS host flake")
+	}
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("cannot determine whether Linux is a NixOS host; refusing standalone activation: %w", err)
+	}
+	return nil
 }
 
-func systemActionWithRebuild(root, name string, c console, menu bool, run rebuildAction) error {
+func systemAction(root, name string, c console, menu bool) error {
+	return systemActionWithRebuild(root, name, c, menu, nil, func() error {
+		return guardStandaloneSwitch(runtime.GOOS, os.Lstat)
+	})
+}
+
+func systemActionWithRebuild(root, name string, c console, menu bool, run rebuildAction, guardSwitch func() error) error {
+	// All entry points (CLI, Just wrapper, and interactive menu) share the
+	// same guard before the confirmation prompt or any activation work.
+	if name == "switch" {
+		if err := guardSwitch(); err != nil {
+			return err
+		}
+	}
 	env := os.Environ()
 	if menu {
 		if name == "switch" {
-			if _, e := os.Stat("/etc/NIXOS"); runtime.GOOS == "linux" && e == nil {
-				return errors.New("this checkout's switch targets standalone Home Manager, not the NixOS system; use the private NixOS host flake")
-			}
 			if !c.confirm("Run switch? It can remove undeclared apps and activate the system.") {
 				return errors.New("cancelled")
 			}
