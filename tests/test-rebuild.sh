@@ -64,7 +64,7 @@ nix eval --no-update-lock-file --json "$cfg" --apply 'c: {
   --argjson tapCount "$(jq -e '[.nodes[.root].inputs | keys[] | select(startswith("brew-tap-"))] | length' "$source_path/flake.lock")" '
   .enable and .autoMigrate and (.mutableTaps | not) and .armPrefix and
   (.enableRosetta | not) and (.intelPrefix | not) and
-  (.user == $user) and (.cleanup == "zap") and (.autoUpdate | not) and .upgrade and
+  (.user == $user) and (.cleanup == "none") and (.autoUpdate | not) and .upgrade and
   (.taps | length == $tapCount) and (.brewfileTaps | length == $tapCount) and
   (.taps | index("homebrew/homebrew-core") != null and index("homebrew/homebrew-cask") != null) and
   ((.taps | map(sub("/homebrew-"; "/")) | sort) == (.brewfileTaps | sort))' >/dev/null
@@ -75,6 +75,9 @@ bundle=$(grep -n -m1 'brew bundle' "$state/homebrew-activation" | cut -d: -f1)
 test "$setup" -lt "$bundle"
 prepare=$(grep -n -m1 "prepare-homebrew-taps" "$state/homebrew-activation" | cut -d: -f1)
 test "$prepare" -lt "$setup"
+if grep -Eq -- '--(zap|force-cleanup|cleanup)( |$)' "$state/homebrew-activation"; then echo 'Unexpected destructive native activation' >&2; exit 1; fi
+grep -q HOMEBREW_NO_AUTOREMOVE "$state/homebrew-activation"
+grep -q HOMEBREW_NO_INSTALL_CLEANUP "$state/homebrew-activation"
 nix eval --no-update-lock-file --raw "$cfg.system.checks.text" > "$state/system-checks"
 grep -q 'check-homebrew-prefix' "$state/system-checks"
 grep -q 'prepare-homebrew-taps' "$state/system-checks"
@@ -195,6 +198,7 @@ case "$1" in
   eval)
     case "$*" in
       *homebrew.brewfile) echo 'cask "keepme"' ;;
+      *homebrew.onActivation.cleanup) printf none ;;
       *homebrew.prefix) printf '%s' "$MOCK_BREW" ;;
       *nix4vscode-extensions.json*)
         [[ "$*" == *"path:$MOCK_SOURCE"* ]]
@@ -225,7 +229,16 @@ case "$1" in
         esac
         shift
         exec python3 "$MOCK_SOURCE/scripts/$helper" "$@" ;;
-      *) echo "nh $*" >> "$MOCK_LOG" ;;
+      *) echo "nh $*" >> "$MOCK_LOG"
+        if [[ " $* " != *" --dry "* && ! -e "$MOCK_BREW" ]]; then
+          mkdir -p "$MOCK_BREW/bin" "$MOCK_BREW/Library"
+          cp "$(dirname "$MOCK_LOG")/brew/bin/brew" "$MOCK_BREW/bin/brew"
+          touch "$MOCK_BREW/.managed_by_nix_darwin"
+          ln -s "$(dirname "$MOCK_LOG")/brew-code" "$MOCK_BREW/Library/Homebrew"
+        fi
+        if [[ " $* " != *" --dry "* && -n "${MOCK_POST_BREW_MODE:-}" ]]; then
+          echo "$MOCK_POST_BREW_MODE" > "$MOCK_LOG.after-switch"
+        fi ;;
     esac ;;
   *) exit 21 ;;
 esac
@@ -241,13 +254,31 @@ EOF
 cat > "$state/brew/bin/brew" <<'EOF'
 #!/usr/bin/env bash
 set -eu
-[[ "$1" == bundle && "$2" == cleanup ]]
-[[ "$#" == 3 && "$3" == --file=* ]]
+[[ "$1" == bundle && "$3" == --file=* ]]
+[[ "$(cat "${3#--file=}")" == 'cask "keepme"' ]]
+[[ "$HOMEBREW_NO_AUTOREMOVE" == 1 && "$HOMEBREW_NO_INSTALL_CLEANUP" == 1 ]]
+if [[ "$2" == check ]]; then
+  [[ "$4" == --no-upgrade && "$#" == 4 ]]
+  echo brew-check >> "$MOCK_LOG"
+  exit 0
+fi
+[[ "$2" == cleanup && "$4" == --formula && "$5" == --cask && "$6" == --tap && "$7" == --mas ]]
+if [[ "$#" == 9 ]]; then
+  [[ "$8" == --force && "$9" == --zap ]]
+  echo brew-cleanup >> "$MOCK_LOG"
+  exit 0
+fi
+[[ "$#" == 7 ]]
 [[ ! -t 0 && ! -t 1 ]]
 # Reading must produce EOF, not input permitting a destructive confirmation.
 if read -r answer; then exit 90; fi
 echo 'brew-preview' >> "$MOCK_LOG"
-case "$MOCK_BREW_MODE" in
+mode="$MOCK_BREW_MODE"
+if [[ -f "$MOCK_LOG.after-switch" ]]; then mode=$(cat "$MOCK_LOG.after-switch"); fi
+case "$mode" in
+  drift)
+    printf 'Would uninstall casks:\nremove-me\nnew-app\nRun \x60brew bundle cleanup --force\x60 to make these changes.\n'
+    exit 1 ;;
   removals)
     printf 'Would uninstall casks:\nremove-me\nRun \x60brew bundle cleanup --force\x60 with the same options to make these changes.\n'
     exit 1 ;;
@@ -324,7 +355,7 @@ test "$(grep -c '^setapp-apply' "$MOCK_LOG")" = "$before_apply"
 DOTFILES_CONFIRM_ZAP=1 DOTFILES_CONFIRM_SETAPP_CLEANUP=1 "$script" switch </dev/null
 test "$(tail -1 "$MOCK_LOG")" = vscode-apply
 test "$(tail -2 "$MOCK_LOG" | head -1)" = setapp-apply
-test "$(tail -3 "$MOCK_LOG" | head -1 | cut -d' ' -f1)" = nh
+test "$(tail -3 "$MOCK_LOG" | head -1)" = brew-cleanup
 export MOCK_SETAPP_MODE=clean
 export MOCK_VSCODE_MODE=remove
 "$script" diff
@@ -356,15 +387,26 @@ export MOCK_BREW_MODE=removals_pinned
 test "$(cat .git/dotfiles-preview)" = "$first"
 rm -f .git/dotfiles-preview
 
+# Post-install inventory drift aborts before any unapproved zap.
+export MOCK_BREW_MODE=removals
+"$script" diff
+before_cleanup=$(grep -c '^brew-cleanup' "$MOCK_LOG")
+export MOCK_POST_BREW_MODE=drift
+if DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null; then echo 'Post-install drift unexpectedly accepted' >&2; exit 1; fi
+test "$(grep -c '^brew-cleanup' "$MOCK_LOG")" = "$before_cleanup"
+test -f .git/dotfiles-preview
+unset MOCK_POST_BREW_MODE
+rm -f "$MOCK_LOG.after-switch" .git/dotfiles-preview
+
 # A fresh machine has no brew to invoke. It previews and switches via nh,
 # while the real nix-homebrew module would install Brew during activation.
 before_brew=$(grep -c '^brew-preview' "$MOCK_LOG")
-export MOCK_BREW="$state/fresh-prefix"
+export MOCK_BREW="$state/fresh-prefix" MOCK_BREW_MODE=clean
 "$script" diff
 test "$(cat .git/dotfiles-preview)" = "$first"
 DOTFILES_CONFIRM_ZAP=1 "$script" switch </dev/null
-test "$(grep -c '^brew-preview' "$MOCK_LOG")" = "$before_brew"
-test ! -e "$MOCK_BREW"
+test "$(grep -c '^brew-preview' "$MOCK_LOG")" = "$((before_brew + 1))"
+test -e "$MOCK_BREW/.managed_by_nix_darwin"
 
 # A partial prefix is not a fresh installation; fail closed.
 mkdir -p "$state/partial-prefix/Cellar"

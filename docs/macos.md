@@ -16,7 +16,7 @@
 - Firefox ESR is managed by Home Manager, not Homebrew. Read the [Firefox configuration and migration guide](firefox.md) before switching.
 - [OrbStack](https://orbstack.dev/) is the Docker provider; Docker CLI, Compose, Buildx and DDEV are from Nix. Open OrbStack once before using DDEV. Project runtimes remain managed by mise (`mise install`).
 
-> **Important:** Homebrew cleanup uses `zap`, which can delete app preferences and support files. Setapp and VS Code also remove undeclared entries after successful installation of declared ones. Preview and confirm removals, and back up your data first. Nix rollback does not undo mutable app changes.
+> **Important:** The manager installs/upgrades Homebrew packages first and then immediately rechecks the approved formula, cask, tap and Mac App Store removal plan. It uses `zap`, which can delete app preferences and support files; any new or unrecognized removal blocks cleanup. A smaller removal plan is safe. Run `just diff` and `just switch` again if the plan changed. Do not run independent Brew commands during switching; Bundle's preview and cleanup are not an atomic transaction. Direct `darwin-rebuild switch` installs/upgrades only, without zap. Setapp and VS Code also remove undeclared entries after successful installation of declared ones. Preview and confirm removals, and back up your data first. Nix rollback does not undo mutable app changes.
 
 For unattended switching, explicit removal confirmations are required: `DOTFILES_CONFIRM_ZAP=1`, and when applicable `DOTFILES_CONFIRM_SETAPP_CLEANUP=1` and `DOTFILES_CONFIRM_VSCODE_CLEANUP=1`. Prefer an interactive switch.
 

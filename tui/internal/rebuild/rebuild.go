@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/SolidRhino/dotfiles/tui/internal/presentation"
@@ -99,19 +98,6 @@ func (r runner) envValue(key string) string {
 	return ""
 }
 
-func brewEnv(env []string) []string {
-	var result []string
-	for _, v := range env {
-		key, _, _ := strings.Cut(v, "=")
-		switch key {
-		case "HOMEBREW_NO_ASK", "HOMEBREW_BUNDLE_FORCE", "HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_NO_ANALYTICS":
-		default:
-			result = append(result, v)
-		}
-	}
-	return append(result, "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ANALYTICS=1")
-}
-
 type snapshot struct {
 	r                                     runner
 	path, ref, username, hostname, system string
@@ -181,80 +167,6 @@ func (s snapshot) brewPrefix() (string, error) {
 	return s.evalArg("--raw", "homebrew.prefix")
 }
 
-var (
-	removalMarker = regexp.MustCompile(`(?m)^Would (uninstall |untap:)`)
-	forceMarker   = regexp.MustCompile("(?m)^Run `brew bundle cleanup --force`( with the same options)? to make these changes\\.$")
-	errorMarker   = regexp.MustCompile(`(?m)^Error:`)
-)
-
-func isBrewPreview(status int, output string) bool {
-	return !errorMarker.MatchString(output) && (status == 0 || (status == 1 &&
-		removalMarker.MatchString(output) && forceMarker.MatchString(output)))
-}
-
-func (s snapshot) brewPreview() error {
-	if s.system != "Darwin" {
-		return nil
-	}
-	f, err := os.CreateTemp("", "dotfiles-brewfile-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	// eval --raw writes bytes directly, rather than a shell command
-	// substitution that would discard trailing newlines.
-	brewfileAttr := s.ref + "#darwinConfigurations." + s.hostname + ".config.homebrew.brewfile"
-	err = s.r.execute(command{name: "nix", args: []string{"eval", "--no-update-lock-file", "--raw", brewfileAttr}, env: s.r.env, out: f, stderr: s.r.stderr})
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	prefix, err := s.brewPrefix()
-	if err != nil {
-		return err
-	}
-	layout, err := s.r.output("bash", filepath.Join(s.path, "nix", "activation", "check-homebrew-prefix.sh"), prefix)
-	if err != nil {
-		return err
-	}
-	if err = s.r.execute(command{name: "bash", args: []string{filepath.Join(s.path, "nix", "activation", "prepare-homebrew-taps.sh"), "preview", prefix}, env: s.r.env, out: s.r.out, stderr: s.r.stderr}); err != nil {
-		return err
-	}
-	switch layout {
-	case "fresh":
-		fmt.Fprintln(s.r.out, "Fresh Homebrew prefix; nix-homebrew will install it during activation.")
-		fmt.Fprintln(s.r.out, "No existing Homebrew packages or preferences to preview.")
-		return nil
-	case "existing":
-		fmt.Fprintln(s.r.out, "Existing official Homebrew prefix will be adopted by nix-homebrew (implementation replaced; packages retained).")
-	case "managed":
-	default:
-		return fmt.Errorf("Unexpected Homebrew layout: %s", layout)
-	}
-	fmt.Fprintln(s.r.out, presentation.Heading(s.r.out, "Homebrew cleanup preview (no packages or preferences removed):"))
-	// Never attach a terminal to the cleanup preview: brew can prompt even
-	// without --force. Nil stdin is /dev/null, and both outputs are captured
-	// into a common buffer. Never use --force, --install or --zap here.
-	var b bytes.Buffer
-	err = s.r.execute(command{name: filepath.Join(prefix, "bin", "brew"), args: []string{"bundle", "cleanup", "--file=" + f.Name()}, env: brewEnv(s.r.env), out: &b, stderr: &b})
-	output := strings.TrimRight(b.String(), "\n")
-	fmt.Fprintln(s.r.out, output)
-	status := 0
-	if err != nil {
-		status = exitCode(err)
-	}
-	if isBrewPreview(status, output) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("Homebrew cleanup preview failed; not activating. %w", err)
-	}
-	return errors.New("Homebrew cleanup preview failed; not activating.")
-}
-
 type setappPlan struct {
 	Ready   *bool    `json:"ready"`
 	Reason  string   `json:"reason"`
@@ -274,6 +186,7 @@ type vscodePlan struct {
 }
 
 type appPlans struct {
+	brew                      brewPlan
 	setappApps, setappRaw     string
 	vscodeManifest, vscodeRaw string
 	setapp                    setappPlan
@@ -360,10 +273,13 @@ func (s snapshot) appPreview() (appPlans, error) {
 }
 
 func (s snapshot) replan() (appPlans, error) {
-	if err := s.brewPreview(); err != nil {
+	brew, err := s.brewPreview()
+	if err != nil {
 		return appPlans{}, err
 	}
-	return s.appPreview()
+	p, err := s.appPreview()
+	p.brew = brew
+	return p, err
 }
 
 func removePlan(path string) error {
@@ -520,6 +436,9 @@ func (r runner) run(mode string) error {
 		return err
 	}
 	if err = s.nh("switch"); err != nil {
+		return err
+	}
+	if err = s.brewCleanup(p.brew); err != nil {
 		return err
 	}
 	if err = s.apply(p); err != nil {

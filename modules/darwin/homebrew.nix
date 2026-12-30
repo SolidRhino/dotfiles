@@ -84,6 +84,7 @@ in
           # its own prefix first or it refuses to run outside a Homebrew shim.
           sudo --preserve-env=PATH --user=${lib.escapeShellArg username} --set-home \
             env PATH="${prefix}/bin:$PATH" \
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
             "${brewBin}" upgrade --formula --no-ask \
             || echo >&2 "warning: brew upgrade --formula failed; some formulae may be outdated"
         fi
@@ -107,9 +108,15 @@ in
       autoUpdate = false;
       upgrade = true;
 
-      # Deliberately prune undeclared packages and zap cask preferences/data.
-      # Review the exact removal preview with just diff before activation.
-      cleanup = "zap";
+      # Install/upgrade only. The shared manager performs the explicitly
+      # confirmed zap after rechecking the removal plan against this installation.
+      cleanup = "none";
+      extraEnv = {
+        HOMEBREW_NO_AUTOREMOVE = "1";
+        HOMEBREW_NO_INSTALL_CLEANUP = "1";
+        HOMEBREW_BUNDLE_INSTALL_CLEANUP = "";
+        HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP = "";
+      };
     };
 
     # Derive short Brewfile names from the immutable tap map; trust packages,
