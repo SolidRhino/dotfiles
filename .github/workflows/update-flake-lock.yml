@@ -158,6 +158,28 @@ jobs:
           pattern: validated-${{ github.run_attempt }}-*
           path: ${{ runner.temp }}/validation
 
+      - name: Verify exact native-build attestations
+        env:
+          TREE: ${{ needs.prepare.outputs.tree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep the Linux checks first. A missing Mac attestation is retryable
+          # only after both Linux attestations match the exact candidate tree.
+          # Never treat a mismatched attestation as a capacity failure.
+          [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]
+          for system in x86_64-linux aarch64-linux aarch64-darwin; do
+            attestation="$RUNNER_TEMP/validation/validated-${GITHUB_RUN_ATTEMPT}-$system/tree"
+            if [[ ! -e "$attestation" ]]; then
+              echo "::error::Missing successful validation on $system (attestation not found)"
+              exit 1
+            fi
+            if [[ ! -f "$attestation" || "$(cat "$attestation")" != "$TREE" ]]; then
+              echo "::error::Wrong validation tree on $system"
+              exit 1
+            fi
+          done
+
       - name: Publish only the validated tree
         env:
           BASE: ${{ needs.prepare.outputs.base }}
@@ -166,17 +188,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Do not rely on the aggregate workflow conclusion: when a hosted
-          # runner is never acquired, a cancelled leg can be counted as green.
-          # Every passing native build must attest this exact tree.
-          for system in x86_64-linux aarch64-linux aarch64-darwin; do
-            attestation="$RUNNER_TEMP/validation/validated-${GITHUB_RUN_ATTEMPT}-$system/tree"
-            if [[ ! -f "$attestation" || "$(cat "$attestation")" != "$TREE" ]]; then
-              echo "::error::Missing successful validation on $system (check job status/runner availability)"
-              exit 1
-            fi
-          done
-
           test "$(git rev-parse HEAD)" = "$BASE"
           git add flake.lock
           test "$(git diff --cached --name-only)" = flake.lock
