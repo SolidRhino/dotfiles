@@ -11,15 +11,11 @@
 }:
 
 let
-  # The plugins are loaded through their rtp in the store, so their scripts are
-  # not on PATH. These two are what `prefix f` and `prefix e` invoke.
+  # The plugin is loaded through its rtp in the store, so its script is
+  # not on PATH. This is what `prefix f` invokes.
   tmuxFzfOpen = ''run-shell -b "${builtins.dirOf pkgs.tmuxPlugins.tmux-fzf.rtp}/main.sh"'';
 
   configDir = "tmux/conf.d";
-
-  # Hardcoded rather than derived: the module only knows this machine's
-  # checkout, and there is no portable way to ask a flake store path back.
-  flakeDir = "$HOME/Code/nix-dotfiles";
 in
 {
   programs.tmux = {
@@ -125,10 +121,9 @@ in
       bind f ${tmuxFzfOpen}
       bind s display-popup -E -w 80% -h 80% "tmux choose-tree -Zs"
 
-      # Only the flake checkout has a stable path; opening the managed file
-      # would land in the read-only store symlink. Everywhere else this says
-      # where the file lives instead.
-      bind e run-shell -b 'f="${flakeDir}/home/modules/tmux.nix"; if [ -f "$f" ]; then tmux display-popup -E -w 90% -h 90% "nvim $f"; else tmux display-message "Edit home/modules/tmux.nix in your flake checkout"; fi'
+      # Open the editable checkout, not the managed store symlink. The
+      # tmux server environment can override the default checkout location.
+      bind e run-shell -b 'f="''${DOTFILES_DIR:-$HOME/Code/dotfiles}/home/modules/tmux.nix"; if [ -f "$f" ]; then tmux display-popup -E -w 90% -h 90% nvim -- "$f"; else tmux display-message "Edit home/modules/tmux.nix in your flake checkout (set DOTFILES_DIR)"; fi'
     '';
   };
 }

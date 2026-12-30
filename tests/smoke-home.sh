@@ -78,6 +78,37 @@ ln -s "$files/.config/tmux" "$XDG_CONFIG_HOME/tmux"
 "$bin/tmux" -S "$state/tmux.sock" -f "$XDG_CONFIG_HOME/tmux/tmux.conf" new-session -d -s smoke /bin/sh
 test "$("$bin/tmux" -S "$state/tmux.sock" show-options -gv prefix)" = C-a
 test "$("$bin/tmux" -S "$state/tmux.sock" show-options -gv mouse)" = on
+# Exercise the generated edit binding without opening a popup or an editor.
+# The tmux server above verifies the real config parser; a stub verifies that
+# the shell command supplies the selected file as one literal argument.
+python3 - "$files/.config/tmux/conf.d/40-bindings.conf" "$state" <<'PY_TMUX'
+from pathlib import Path
+import os
+import shlex
+import subprocess
+import sys
+
+bindings, state = map(Path, sys.argv[1:])
+command, = (shlex.split(line)[-1] for line in bindings.read_text().splitlines()
+            if line.startswith("bind e run-shell -b "))
+stub = state / "tmux"
+stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+stub.chmod(0o700)
+env = dict(os.environ, PATH=f"{state}:/usr/bin:/bin")
+env.pop("DOTFILES_DIR", None)
+def invoke():
+    return subprocess.check_output(["/bin/sh", "-c", command], env=env, text=True).splitlines()
+
+for checkout in (Path(env["HOME"]) / "Code/dotfiles", state / "other checkout; literal"):
+    if checkout != Path(env["HOME"]) / "Code/dotfiles":
+        env["DOTFILES_DIR"] = str(checkout)
+    target = checkout / "home/modules/tmux.nix"
+    target.parent.mkdir(parents=True)
+    target.touch()
+    assert invoke() == ["display-popup", "-E", "-w", "90%", "-h", "90%", "nvim", "--", str(target)]
+    target.unlink()
+    assert invoke()[0] == "display-message"
+PY_TMUX
 echo "tmux settings OK"
 
 gitconfig="$files/.config/git/config"

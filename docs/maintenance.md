@@ -23,6 +23,10 @@
 
 Build and preview try a safe Git fast-forward; dirty or divergent checkouts stay local. The switch uses the exact previewed source and requires a fresh preview if tracked configuration changes. Nix does not update the lockfile during build or activation. On NixOS, the CLI, TUI and Just wrapper refuse standalone Home Manager activation. Build and preview in this checkout still target standalone Home Manager, not the NixOS system; use the separate private host flake for system changes.
 
+## tmux configuration shortcut
+
+`Ctrl-a e` opens `home/modules/tmux.nix` from the writable checkout, defaulting to `~/Code/dotfiles`. If the checkout lives elsewhere, set its absolute path in the current tmux server with `tmux set-environment -g DOTFILES_DIR /path/to/dotfiles`, or export `DOTFILES_DIR` before starting tmux. A missing file displays a reminder instead of opening a new file.
+
 ## Native smoke tests
 
 Run `just smoke` on a clean public checkout to build the fixture for the current platform, run isolated regressions, and smoke-test the generated Home Manager configuration and Nixvim. On macOS it also checks pinned Brew inventory, an isolated VS Code extension profile and signed Firefox/AMO metadata. It builds and downloads into the Nix store and temporary directories, requires no sudo, and never activates the system or runs real app cleanup. Local Nixvim simulates the absence of the optional Refine app only within the isolated test process.
