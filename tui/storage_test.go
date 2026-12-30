@@ -768,6 +768,93 @@ func TestBackupAndRestoreActions(t *testing.T) {
 	}
 }
 
+func TestVerifyBackupValidatesBeforeComparing(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if e := os.MkdirAll(filepath.Join(root, "personal"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	key := filepath.Join(dir, "key")
+	recipients := makeKey(t, root, key)
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	local := filepath.Join(dir, "personal.json")
+	t.Setenv("DOTFILES_PERSONAL_FILE", local)
+	valid := fixture(t, testRepo(t))
+	if !bytes.Contains(valid, []byte(`"schemaVersion": 1`)) {
+		t.Fatal("expected current schema fixture")
+	}
+	future := bytes.Replace(valid, []byte(`"schemaVersion": 1`), []byte(`"schemaVersion": 2`), 1)
+	duplicate := bytes.Replace(valid, []byte(`"schemaVersion": 1`), []byte(`"schemaVersion": 1, "schemaVersion": 1`), 1)
+	different := bytes.Replace(valid, []byte("Fictional Private Name"), []byte("Another Fictional Name"), 1)
+	malformed := []byte(`{"private": "fictional-invalid-value"`)
+	for _, tc := range []struct {
+		name          string
+		backup, local []byte
+		message       string
+		fail          bool
+	}{
+		{"valid-missing", valid, nil, "passes personal configuration validation", false},
+		{"valid-identical", valid, valid, "exactly matches", false},
+		{"valid-different", valid, different, "differs from", false},
+		{"valid-invalid-local", valid, malformed, "local configuration validation failed", true},
+		{"future-missing", future, nil, "backup validation failed", true},
+		{"future-identical", future, future, "backup validation failed", true},
+		{"future-different", future, valid, "backup validation failed", true},
+		{"duplicate-identical", duplicate, duplicate, "backup validation failed", true},
+		{"malformed-missing", malformed, nil, "backup validation failed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if e := os.Remove(local); e != nil && !os.IsNotExist(e) {
+				t.Fatal(e)
+			}
+			if tc.local != nil {
+				if e := os.WriteFile(local, tc.local, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			cipher, e := encrypt(root, tc.backup, recipients)
+			if e != nil {
+				t.Fatal(e)
+			}
+			dest := filepath.Join(root, "personal", "fixture.json.enc")
+			if e = os.WriteFile(dest, cipher, 0600); e != nil {
+				t.Fatal(e)
+			}
+			var out bytes.Buffer
+			e = runAction(root, "verify", "fixture", console{bufio.NewReader(strings.NewReader("")), &out})
+			result := out.String()
+			if tc.fail {
+				if e == nil || result != "" {
+					t.Fatal("verification reported success for invalid configuration")
+				}
+				result = e.Error()
+			} else if e != nil {
+				t.Fatal(e)
+			}
+			if !strings.Contains(result, tc.message) {
+				t.Fatal("unexpected verification result")
+			}
+			for _, private := range []string{"Fictional Private Name", "fake-private@example.invalid", "Another Fictional Name", "fictional-invalid-value"} {
+				if strings.Contains(result, private) {
+					t.Fatal("verification exposed a private value")
+				}
+			}
+			after, e := os.ReadFile(dest)
+			if e != nil || !bytes.Equal(cipher, after) {
+				t.Fatal("verification changed the encrypted file")
+			}
+			after, e = os.ReadFile(local)
+			if tc.local == nil {
+				if !os.IsNotExist(e) {
+					t.Fatal("verification created a local file")
+				}
+			} else if e != nil || !bytes.Equal(tc.local, after) {
+				t.Fatal("verification changed the local file")
+			}
+		})
+	}
+}
+
 func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "repo")

@@ -280,13 +280,20 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 			return e
 		}
 		if a == "verify" {
+			// A decryptable backup is not necessarily a recoverable configuration.
+			// Validate before inspecting the local file, even if it is missing or
+			// byte-for-byte identical. The validator never includes private values.
+			backupNormal, e := validatePersonal(root, data, false)
+			if e != nil {
+				return fmt.Errorf("backup validation failed: %w", e)
+			}
 			p, e := personalPath(root)
 			if e != nil {
 				return e
 			}
 			local, e := readPrivate(root, p)
 			if os.IsNotExist(e) {
-				fmt.Fprintln(c.out, "Backup decrypts successfully; local identity is missing.")
+				fmt.Fprintln(c.out, "Backup decrypts and passes personal configuration validation; local identity is missing.")
 				return nil
 			}
 			if e != nil {
@@ -297,9 +304,11 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 			} else {
 				// Legacy files can be equivalent after adding schemaVersion and
 				// canonicalizing JSON, without rewriting either input.
-				localNormal, localErr := validatePersonal(root, local, false)
-				backupNormal, backupErr := validatePersonal(root, data, false)
-				if localErr == nil && backupErr == nil && bytes.Equal(localNormal, backupNormal) {
+				localNormal, e := validatePersonal(root, local, false)
+				if e != nil {
+					return fmt.Errorf("local configuration validation failed: %w", e)
+				}
+				if bytes.Equal(localNormal, backupNormal) {
 					fmt.Fprintln(c.out, "Backup decrypts and matches the local personal configuration after schema normalization.")
 				} else {
 					fmt.Fprintln(c.out, "Backup decrypts, but differs from the current local configuration.")

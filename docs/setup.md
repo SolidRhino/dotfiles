@@ -48,7 +48,7 @@ To back up or recover personal configuration, use **Backup & Recovery** in the T
 
 1. Generate an age key, or import an existing recovery key. Keep the private key in your password manager and an independent offline copy.
 2. Encrypt personal configuration using a neutral backup label. The entire JSON is encrypted with SOPS and verified before writing `personal/<label>.json.enc`.
-3. Review the Git changes and commit only the encrypted file. Verify it after editing your configuration.
+3. Review the Git changes and commit only the encrypted file. Verify it after editing your configuration. Verification checks the decrypted configuration against the same strict schema and current machine identity used for restoration without rebinding, even if the local file is absent. If the local file exists, it must also be valid before comparison. Neither file is changed.
 4. On another machine, clone the repo, import the recovery key and choose **Restore encrypted backup**. Rebind the username and hostname if needed, review the inventory, then preview and switch.
 
 **Age key location:** the manager uses `$SOPS_AGE_KEY_FILE` when explicitly set; otherwise it uses `$XDG_CONFIG_HOME/sops/age/keys.txt`, with `~/.config` as the fallback config directory on both platforms. This remains the same before and after the first Home Manager activation. An older macOS installation may have its key at `~/Library/Application Support/sops/age/keys.txt`. A single existing legacy key is used in place, never migrated or overwritten automatically. If both key files exist at different paths, operations stop rather than guessing; select the intended private key explicitly using `SOPS_AGE_KEY_FILE` after verifying that it can decrypt the backup.
