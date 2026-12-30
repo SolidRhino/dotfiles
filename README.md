@@ -16,7 +16,7 @@ cd dotfiles
 nix develop
 ```
 
-Create your local configuration or restore an encrypted backup using `just tui`. Follow the [setup guide](docs/setup.md) for both paths.
+Create a new private configuration draft (`nix run --no-update-lock-file .#dotfiles -- init`) or restore an encrypted backup using `just tui`. Follow the [setup guide](docs/setup.md) for both paths.
 
 ```sh
 just check

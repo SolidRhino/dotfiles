@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 personal=${DOTFILES_PERSONAL_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/nix-dotfiles/personal.json}
 if [[ ! -f "$personal" ]]; then
-  echo "Personal configuration missing; create $personal from identity.json first." >&2
+  echo "Personal configuration missing; run dotfiles init and edit the private draft at $personal first." >&2
   exit 1
 fi
 # Protect against an accidentally tracked personal file, malformed lists or

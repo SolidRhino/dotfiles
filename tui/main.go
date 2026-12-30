@@ -28,6 +28,7 @@ var sections = []section{
 	{"Configuration", "Manage your local identity and declared applications.", []entry{
 		{"Machine overview", "Local host, platform, personal file and encrypted backups", "machines", false},
 		{"Edit personal configuration", "Edit identity and app inventory; validate without Git plaintext", "edit", true},
+		{"Initialize personal configuration", "Create a new private draft; never overwrite or activate", "init", true},
 		{"Declared app inventory", "Show Homebrew, Setapp and App Store declarations", "apps", false},
 	}},
 	{"Backup & Recovery", "Protect and restore encrypted configuration and Firefox exports.", []entry{
