@@ -31,6 +31,7 @@ const (
 var (
 	amoURL         = regexp.MustCompile(`^https://addons\.mozilla\.org/firefox/downloads/latest/([a-z0-9-]+)/latest\.xpi$`)
 	versionPattern = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*$`)
+	sha256Pattern  = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	sha512Pattern  = regexp.MustCompile(`^[a-f0-9]{128}$`)
 )
 
@@ -309,26 +310,35 @@ func check(esr string, data []byte, out io.Writer, fetch fetcher) error {
 	return nil
 }
 func checkAMO(browser, id, slug, url string, fetch fetcher) (string, error) {
-	var m metadata
-	var xpi []byte
-	for attempt := 0; attempt < 2; attempt++ { // AMO may publish a release between the two requests.
+	for attempt := 0; attempt < 2; attempt++ {
 		raw, err := fetch("https://addons.mozilla.org/api/v5/addons/addon/" + slug + "/")
 		if err != nil {
 			return "", err
 		}
-		m = metadata{}
+		var m metadata
 		if err = json.Unmarshal(raw, &m); err != nil {
 			return "", err
 		}
-		xpi, err = fetch(url)
+		if !sha256Pattern.MatchString(m.Current.File.Hash) {
+			return "", errors.New("invalid AMO release hash")
+		}
+		target := url
+		if attempt == 1 {
+			// A publisher may release between requests, or the CDN may retain
+			// an older latest.xpi redirect. Refresh the metadata and retry the
+			// same official latest endpoint with a release-specific cache key.
+			// The validated hash is hex-only, not an arbitrary query value.
+			target += "?sha256=" + strings.TrimPrefix(m.Current.File.Hash, "sha256:")
+		}
+		xpi, err := fetch(target)
 		if err != nil {
 			return "", err
 		}
 		if m.Current.File.Hash == digest(xpi) {
-			break
+			return validate(browser, id, slug, m, xpi)
 		}
 	}
-	return validate(browser, id, slug, m, xpi)
+	return "", errors.New("download does not match the AMO release hash after refreshing metadata and retrying the latest endpoint")
 }
 
 // Run checks a Firefox ESR release and its policy plist using official downloads.

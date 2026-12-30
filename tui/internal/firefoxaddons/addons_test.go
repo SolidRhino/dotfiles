@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,7 +155,7 @@ func TestCheckRaceAndPlist(t *testing.T) {
 	man.Dictionaries = map[string]string{"nl": "nl.dic"}
 	dic := xpi(t, &m, man, true, map[string]string{"nl.dic": "1\nwoord", "nl.aff": "SET UTF-8"})
 	md, _ := json.Marshal(m)
-	m.Current.File.Hash = "sha256:old"
+	m.Current.File.Hash = digest([]byte("previous release"))
 	old, _ := json.Marshal(m)
 	lp, lang := fixture(langpackID)
 	lang.LangpackID = "nl"
@@ -177,7 +178,7 @@ func TestCheckRaceAndPlist(t *testing.T) {
 						return old, nil
 					}
 					return md, nil
-				case amo:
+				case amo, amo + "?sha256=" + strings.TrimPrefix(digest(dic), "sha256:"):
 					return dic, nil
 				case base + "/SHA512SUMS":
 					return sums, nil
@@ -197,6 +198,76 @@ func TestCheckRaceAndPlist(t *testing.T) {
 		})
 	}
 }
+func TestCheckAMOLatestRetry(t *testing.T) {
+	amo := "https://addons.mozilla.org/firefox/downloads/latest/" + slug + "/latest.xpi"
+	api := "https://addons.mozilla.org/api/v5/addons/addon/" + slug + "/"
+	for _, tc := range []struct {
+		name, want                                 string
+		retry, stale, invalidHash, invalidManifest bool
+	}{
+		{name: "fresh download"},
+		{name: "cached stale redirect", retry: true},
+		{name: "persistent mismatch", retry: true, stale: true, want: "after refreshing metadata and retrying the latest endpoint"},
+		{name: "invalid hash on retry", retry: true, invalidHash: true, want: "invalid AMO release hash"},
+		{name: "invalid manifest after retry", retry: true, invalidManifest: true, want: "unexpected manifest add-on ID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, man := fixture(testID)
+			if tc.invalidManifest {
+				man.Browser.Gecko.ID = "wrong@example.invalid"
+			}
+			current := xpi(t, &m, man, true, nil)
+			raw, _ := json.Marshal(m)
+			keyed := amo + "?sha256=" + strings.TrimPrefix(m.Current.File.Hash, "sha256:")
+			oldMeta, oldMan := fixture(testID)
+			oldMeta.Current.Version, oldMan.Version = "1.1", "1.1"
+			old := xpi(t, &oldMeta, oldMan, true, nil)
+			var requests []string
+			metadataRequests := 0
+			fetch := func(u string) ([]byte, error) {
+				requests = append(requests, u)
+				switch u {
+				case api:
+					metadataRequests++
+					if metadataRequests == 2 && tc.invalidHash {
+						m.Current.File.Hash = "sha256:invalid&untrusted=true"
+						return json.Marshal(m)
+					}
+					return raw, nil
+				case amo:
+					if tc.retry {
+						return old, nil
+					}
+					return current, nil
+				case keyed:
+					if tc.stale {
+						return old, nil
+					}
+					return current, nil
+				default:
+					return nil, fmt.Errorf("unexpected request %q", u)
+				}
+			}
+			version, err := checkAMO(browser, testID, slug, amo, fetch)
+			if tc.want != "" {
+				expectError(t, err, tc.want)
+			} else if err != nil || version != "1.2" {
+				t.Fatalf("version=%q error=%v", version, err)
+			}
+			want := []string{api, amo}
+			if tc.retry {
+				want = append(want, api)
+				if !tc.invalidHash {
+					want = append(want, keyed)
+				}
+			}
+			if !slices.Equal(requests, want) {
+				t.Fatalf("requests=%v, want %v", requests, want)
+			}
+		})
+	}
+}
+
 func TestInvalidWildcard(t *testing.T) {
 	for _, wildcard := range []map[string]any{
 		{"installation_mode": "force_installed"},
