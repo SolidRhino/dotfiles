@@ -284,12 +284,12 @@ func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
 }
 
 func TestLockedInputs(t *testing.T) {
-	raw := []byte(`{"locks":{"root":"root","nodes":{"root":{"inputs":{"flake-parts":"flake-parts_2","nixpkgs":"nixpkgs_2","private":"private"}},"flake-parts_2":{"locked":{"rev":"123456789","lastModified":1700000000}},"nixpkgs_2":{"locked":{"rev":"abcdef012","lastModified":1700000000}},"brew-src":{"locked":{"rev":"fedcba098","lastModified":1700000000}},"private":{"locked":{"rev":"private-data","lastModified":1700000000}}}}}`)
+	raw := []byte(`{"locks":{"root":"root","nodes":{"root":{"inputs":{"flake-parts":"flake-parts_2","git-hooks":"git-hooks_2","nixpkgs":"nixpkgs_2","private":"private"}},"flake-parts_2":{"locked":{"rev":"123456789","lastModified":1700000000}},"git-hooks_2":{"locked":{"rev":"456789abc","lastModified":1700000000}},"nixpkgs_2":{"locked":{"rev":"abcdef012","lastModified":1700000000}},"brew-src":{"locked":{"rev":"fedcba098","lastModified":1700000000}},"private":{"locked":{"rev":"private-data","lastModified":1700000000}}}}}`)
 	var out bytes.Buffer
 	if err := printInputs(&out, raw); err != nil {
 		t.Fatal(err)
 	}
-	want := "brew-src: fedcba0 2023-11-14T22:13:20Z\nflake-parts: 1234567 2023-11-14T22:13:20Z\nnixpkgs: abcdef0 2023-11-14T22:13:20Z\n"
+	want := "brew-src: fedcba0 2023-11-14T22:13:20Z\nflake-parts: 1234567 2023-11-14T22:13:20Z\ngit-hooks: 456789a 2023-11-14T22:13:20Z\nnixpkgs: abcdef0 2023-11-14T22:13:20Z\n"
 	if out.String() != want {
 		t.Errorf("pin listing mismatch: got %q; want %q", out.String(), want)
 	}
