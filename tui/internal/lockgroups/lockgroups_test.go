@@ -73,7 +73,7 @@ func TestSelectionOrderAndCoverage(t *testing.T) {
 			"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",
 			"brew-tap-flux-markdown", "nix4vscode"},
 		"firefox": {"firefox-darwin", "betterfox"},
-		"omp":     {"omp-nix"},
+		"omp":     {"omp-nix", "mcp-nixos"},
 		"claude":  {"claude-code-nix"},
 	}
 	var all []string

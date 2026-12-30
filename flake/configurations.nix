@@ -20,6 +20,7 @@ let
     brew-tap-flux-markdown
     brew-tap-setapp
     omp-nix
+    mcp-nixos
     nixvim
     nix4vscode
     firefox-darwin
@@ -45,6 +46,7 @@ let
       username
       identity
       omp-nix
+      mcp-nixos
       nixvim
       claude-code-nix
       ;
@@ -123,6 +125,7 @@ in
         inherit
           identity
           omp-nix
+          mcp-nixos
           nixvim
           claude-code-nix
           ;
@@ -145,6 +148,7 @@ in
           self
           home-manager
           omp-nix
+          mcp-nixos
           nixvim
           claude-code-nix
           ;
