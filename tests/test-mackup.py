@@ -72,14 +72,49 @@ def put(home, path, value):
     target.write_text(value)
 
 
+def copy_active_policy(config, definitions, home):
+    # Copy file contents, not Nix store modes; the synthetic HOME must be
+    # writable to exercise stale and malicious definition overrides safely.
+    shutil.copyfile(config, home / ".mackup.cfg")
+    destination = home / ".mackup"
+    destination.mkdir(mode=0o700)
+    for definition in definitions.glob("*.cfg"):
+        shutil.copyfile(definition, destination / definition.name)
+
+
+def check_fixture_copy():
+    """Generated home-files come from an immutable, read-only Nix store."""
+    with tempfile.TemporaryDirectory(prefix="dotfiles-mackup-copy-") as temp:
+        generated = Path(temp) / "generated"
+        definitions = generated / ".mackup"
+        definition = definitions / "example.cfg"
+        put(generated, ".mackup.cfg", "synthetic generated policy\n")
+        put(definitions, "example.cfg", "synthetic generated definition\n")
+        definition.chmod(0o400)
+        definitions.chmod(0o500)
+        (generated / ".mackup.cfg").chmod(0o400)
+        home = Path(temp) / "home"
+        home.mkdir()
+        copy_active_policy(generated / ".mackup.cfg", definitions, home)
+        # Both adding and modifying definitions are required by the native fixture.
+        put(home, ".mackup/unlisted.cfg", "synthetic unlisted definition\n")
+        put(home, ".mackup/example.cfg", "synthetic modified definition\n")
+        assert (definitions.stat().st_mode & 0o777) == 0o500
+        assert (definition.stat().st_mode & 0o777) == 0o400
+        assert definition.read_text() == "synthetic generated definition\n"
+        assert (home / ".mackup").stat().st_mode & 0o200
+        assert (home / ".mackup/example.cfg").stat().st_mode & 0o200
+        assert (generated / ".mackup.cfg").stat().st_mode & 0o777 == 0o400
+        print("Immutable generated policy copied to writable synthetic HOME")
+
+
 def check_native(config, definitions):
     with tempfile.TemporaryDirectory(prefix="dotfiles-mackup-") as temp:
         home = Path(temp) / "home"
         home.mkdir()
         cloud = home / "Library/Mobile Documents/com~apple~CloudDocs"
         cloud.mkdir(parents=True)
-        shutil.copyfile(config, home / ".mackup.cfg")
-        shutil.copytree(definitions, home / ".mackup")
+        copy_active_policy(config, definitions, home)
         # Unlisted custom apps must not silently expand the backup scope.
         put(home, ".mackup/unlisted.cfg", "[application]\nname = Unlisted\n[configuration_files]\n.codex/auth.json\n")
         safe_paths = set().union(*SAFE.values())
@@ -173,6 +208,7 @@ def main():
     else:
         config = REPO / "home/mackup/mackup.cfg"
         definitions = REPO / "home/mackup/apps"
+    check_fixture_copy()
     check_policy(config, definitions)
     if sys.platform == "darwin" and not args.policy_only:
         check_native(config, definitions)
