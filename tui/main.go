@@ -162,7 +162,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.confirm {
 			switch k {
 			case "y", "Y":
-				return m.launch(m.items()[m.cursor])
+				if m.confirmationFits() {
+					return m.launch(m.items()[m.cursor])
+				}
 			case "n", "N", "esc", "q":
 				m.confirm = false
 				m.backupLabel = ""

@@ -51,7 +51,7 @@ func fixture(t *testing.T, root string) []byte {
 	return append(data, '\n')
 }
 func TestMenuNavigationAndConfirmation(t *testing.T) {
-	m := model{group: -1}
+	m := model{group: -1, width: 80, height: 24}
 	step := func(k tea.KeyMsg) {
 		next, cmd := m.Update(k)
 		if cmd != nil {
@@ -104,7 +104,7 @@ func TestSimplifiedMenus(t *testing.T) {
 
 func TestBackupPicker(t *testing.T) {
 	root := t.TempDir()
-	m := model{root: root, self: "dotfiles-manager", group: 1, cursor: 4}
+	m := model{root: root, self: "dotfiles-manager", group: 1, cursor: 4, width: 80, height: 24}
 	step := func(k tea.KeyMsg) tea.Cmd {
 		next, cmd := m.Update(k)
 		m = next.(model)
