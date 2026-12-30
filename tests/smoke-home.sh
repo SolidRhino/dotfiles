@@ -118,8 +118,10 @@ test "$("$bin/git" config --file "$gitconfig" --get gpg.format)" = ssh
 test "$("$bin/git" config --file "$gitconfig" --get commit.gpgsign)" = false
 signer=$("$bin/git" config --file "$gitconfig" --get gpg.ssh.program)
 sshconfig="$files/.ssh/config"
-# -G parses configuration without connecting to a host.
-settings=$("$bin/ssh" -G -F "$sshconfig" example 2>/dev/null)
+# -G parses configuration without connecting to a host. Darwin uses its
+# system SSH client; Linux can use the generated Home Manager client.
+ssh=$(PATH="$bin:/usr/bin:/bin" command -v ssh)
+settings=$("$ssh" -G -F "$sshconfig" example 2>/dev/null)
 grep -qx 'user example' <<<"$settings"
 if [[ "$(uname -s)" == Darwin ]]; then
   test "$signer" = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
