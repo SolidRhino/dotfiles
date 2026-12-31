@@ -150,6 +150,45 @@ func TestRebindAndLinux(t *testing.T) {
 	}
 }
 
+func TestLinuxInventoryCanBeEmpty(t *testing.T) {
+	raw := replace(fixture, `"casks":["setapp","visual-studio-code"]`, `"casks":[]`)
+	raw = replace(raw, `"masApps":{"Example":123456789012345678901234567890}`, `"masApps":{}`)
+	normalized, err := Validate([]byte(raw), "fixture-user", "fixture-host", "Linux", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"casks": []`, `"setappApps": []`, `"masApps": {}`} {
+		if !bytes.Contains(normalized, []byte(field)) {
+			t.Fatalf("explicit empty inventory not preserved: %s", field)
+		}
+	}
+	// Restoring the Linux-only inventory on Darwin must not silently
+	// bypass its required applications, even with explicit rebinding.
+	if _, err := Validate(normalized, "new-user", "new-host", "Darwin", true); err == nil ||
+		!strings.Contains(err.Error(), "requires VS Code and Setapp") {
+		t.Fatalf("Linux-only inventory accepted on Darwin: %v", err)
+	}
+	// A Mac-to-Linux restore preserves the Mac app choices for portability.
+	rebound, err := Validate([]byte(fixture), "new-user", "new-host", "Linux", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := replace(replace(golden, "fixture-user", "new-user"), "fixture-host", "new-host")
+	if string(rebound) != want {
+		t.Fatal("Linux restore modified Mac inventory")
+	}
+	for _, invalid := range []string{
+		replace(raw, `"casks":[]`, `"casks":null`),
+		replace(raw, `"setappApps":[],`, ""),
+		replace(raw, `"masApps":{}`, `"masApps":null`),
+		replace(raw, `"casks":[]`, `"casks":["duplicate","duplicate"]`),
+	} {
+		if _, err := Validate([]byte(invalid), "fixture-user", "fixture-host", "Linux", false); err == nil {
+			t.Fatal("invalid Linux inventory accepted")
+		}
+	}
+}
+
 func TestAcceptedOptionalAndPublicKeys(t *testing.T) {
 	for _, key := range []string{"ssh-ed25519 AAA=", "ssh-rsa AAA=", "ecdsa-sha2-nistp256 AAA=", "ecdsa-sha2-nistp384 AAA=", "ecdsa-sha2-nistp521 AAA="} {
 		raw := replace(fixture, `"publicSigningKey":""`, `"publicSigningKey":"`+key+`"`)

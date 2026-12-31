@@ -251,7 +251,7 @@ func Validate(data []byte, username, hostname, system string, rebind bool) ([]by
 			}
 			seen[s] = true
 		}
-		if field == "casks" && (!seen["visual-studio-code"] || !seen["setapp"]) {
+		if system == "Darwin" && field == "casks" && (!seen["visual-studio-code"] || !seen["setapp"]) {
 			return nil, invalid("current app reconciliation requires VS Code and Setapp casks")
 		}
 	}
