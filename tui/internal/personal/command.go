@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/SolidRhino/dotfiles/tui/internal/privatefile"
 )
 
 func resolved(path string) (string, error) {
@@ -42,45 +44,9 @@ func outside(repo os.FileInfo, path string) bool {
 }
 
 func readPrivate(repo os.FileInfo, path string) ([]byte, error) {
-	abs, err := filepath.Abs(path)
+	data, err := privatefile.Read(repo, path)
 	if err != nil {
-		return nil, invalid("could not locate personal file")
-	}
-	// Resolve existing symlinks, as the former Python validator did. The
-	// physical target must remain outside the checkout.
-	path, err = resolved(abs)
-	if err != nil || !outside(repo, path) {
-		return nil, invalid("keep the file outside the Git checkout")
-	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, invalid("personal file must be a regular file")
-	}
-	dir, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, invalid("could not open personal file")
-	}
-	defer dir.Close()
-	file, err := dir.OpenFile(filepath.Base(path), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, invalid("could not open personal file")
-	}
-	defer file.Close()
-	st, err := file.Stat()
-	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) {
-		return nil, invalid("personal file must be a stable regular file")
-	}
-	if st.Mode().Perm()&0077 != 0 || !owner(st) {
-		return nil, invalid("file must be readable only by its owner (chmod 600)")
-	}
-	// A hardlink outside the checkout may still alias a tracked inode.
-	stat, ok := st.Sys().(*syscall.Stat_t)
-	if !ok || stat.Nlink != 1 {
-		return nil, invalid("personal file must not have hardlinks")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
-	if err != nil || len(data) > maxSize {
-		return nil, invalid("could not read personal file or file too large")
+		return nil, invalid("could not read private file: " + err.Error())
 	}
 	return data, nil
 }

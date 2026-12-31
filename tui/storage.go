@@ -13,10 +13,11 @@ import (
 	"strings"
 
 	"github.com/SolidRhino/dotfiles/tui/internal/personal"
+	"github.com/SolidRhino/dotfiles/tui/internal/privatefile"
 )
 
 var (
-	errPrivate       = errors.New("private file must be a regular owner-only file outside the Git checkout")
+	errPrivate       = privatefile.ErrUnsafe
 	labelPattern     = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,47}$")
 	recipientPattern = regexp.MustCompile("^(age1[0-9a-z]{58}|age1pq1[0-9a-z]+)$")
 )
@@ -85,15 +86,24 @@ func privatePath(root, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if st, e := os.Lstat(abs); e == nil {
-		if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-			return "", errPrivate
-		}
-	} else if !os.IsNotExist(e) {
-		return "", e
+	// Resolve ancestor aliases only; a symlink at the final component is
+	// never a valid private file. The shared check opens the original path.
+	parent, err := resolved(filepath.Dir(abs))
+	if err != nil {
+		return "", errPrivate
 	}
-	path, err = resolved(abs)
-	if err != nil || inside(root, path) {
+	path = filepath.Join(parent, filepath.Base(abs))
+	if inside(root, path) {
+		return "", errPrivate
+	}
+	repo, err := os.Stat(root)
+	if err != nil {
+		return "", errPrivate
+	}
+	if err := privatefile.Check(repo, abs); err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if current, err := resolved(filepath.Dir(abs)); err != nil || current != parent {
 		return "", errPrivate
 	}
 	return path, nil
@@ -171,11 +181,11 @@ func keyPathForOS(root, goos string) (string, error) {
 	return "", errors.New("both the XDG and legacy macOS age key files exist; set SOPS_AGE_KEY_FILE to the intended key")
 }
 func readPrivate(root, path string) ([]byte, error) {
-	p, e := privatePath(root, path)
-	if e != nil {
-		return nil, e
+	repo, err := os.Stat(root)
+	if err != nil {
+		return nil, errPrivate
 	}
-	return os.ReadFile(p)
+	return privatefile.Read(repo, path)
 }
 func backupPath(root, label string) (string, error) {
 	if !labelPattern.MatchString(label) {
@@ -323,10 +333,11 @@ func recipients(raw string) ([]string, error) {
 	return out, nil
 }
 func publicRecipients(root, path string) ([]string, error) {
-	if _, e := readPrivate(root, path); e != nil {
+	data, e := readPrivate(root, path)
+	if e != nil {
 		return nil, e
 	}
-	out, e := capture(root, "age-keygen", nil, nil, "-y", path)
+	out, e := capture(root, "age-keygen", nil, data, "-y")
 	if e != nil {
 		return nil, e
 	}

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -377,6 +378,127 @@ func TestPathsAndAtomicWrites(t *testing.T) {
 	}
 	if _, e = backupPath(repo, "host"); e == nil {
 		t.Fatal("accepted symlink backup dir")
+	}
+}
+
+func TestReadPrivateRejectsUnsafeInput(t *testing.T) {
+	for _, kind := range []string{"hardlink", "symlink", "insecure-mode", "directory", "fifo", "oversize", "inside-ancestor", "foreign-owner"} {
+		t.Run(kind, func(t *testing.T) {
+			base := t.TempDir()
+			repo := filepath.Join(base, "repo")
+			if err := os.Mkdir(repo, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(base, "private")
+			// All input is synthetic; the hardlink aliases a file in a fake checkout.
+			content := []byte("inert private fixture")
+			switch kind {
+			case "hardlink":
+				target := filepath.Join(repo, "tracked")
+				if err := os.WriteFile(target, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Link(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				target := filepath.Join(base, "target")
+				if err := os.WriteFile(target, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			case "fifo":
+				if err := syscall.Mkfifo(path, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "inside-ancestor":
+				alias := filepath.Join(base, "alias")
+				if err := os.Symlink(repo, alias); err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(alias, "private")
+				if err := os.WriteFile(path, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := os.WriteFile(path, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+				switch kind {
+				case "insecure-mode":
+					if err := os.Chmod(path, 0644); err != nil {
+						t.Fatal(err)
+					}
+				case "oversize":
+					if err := os.Truncate(path, (16<<20)+1); err != nil {
+						t.Fatal(err)
+					}
+				case "foreign-owner":
+					if err := os.Chown(path, os.Getuid()+1, os.Getgid()); err != nil {
+						t.Skip("requires permission to change fixture owner")
+					}
+				}
+			}
+			if got, err := readPrivate(repo, path); err == nil || got != nil {
+				t.Fatalf("unsafe %s input accepted", kind)
+			}
+		})
+	}
+}
+
+func TestReadPrivateValidAliasAndMissing(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	state := filepath.Join(base, "state")
+	for _, path := range []string{repo, state} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := readPrivate(repo, filepath.Join(repo, "missing", "private")); err == nil || os.IsNotExist(err) {
+		t.Fatal("missing input inside the checkout must be rejected as unsafe", err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(state, alias); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(alias, "private")
+	if _, err := readPrivate(repo, path); !os.IsNotExist(err) {
+		t.Fatal("missing private input must remain recognizable", err)
+	}
+	content := []byte("inert private fixture")
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readPrivate(repo, path)
+	if err != nil || !bytes.Equal(got, content) {
+		t.Fatal("valid ancestor alias rejected", err)
+	}
+}
+
+func TestKeyPathRejectsHardlink(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	if err := os.Mkdir(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(repo, "tracked")
+	if err := os.WriteFile(target, []byte("inert fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(base, "key")
+	if err := os.Link(target, path); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", path)
+	if _, err := keyPath(repo); err == nil {
+		t.Fatal("hardlinked age key accepted")
 	}
 }
 
