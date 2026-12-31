@@ -96,7 +96,7 @@ func TestSimplifiedMenus(t *testing.T) {
 			seen[item.action] = true
 		}
 	}
-	for _, action := range []string{"machines", "edit", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "firefox-backup", "firefox-restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
+	for _, action := range []string{"machines", "edit", "init", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "firefox-backup", "firefox-restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
 		if !seen[action] {
 			t.Fatal("missing action", action)
 		}

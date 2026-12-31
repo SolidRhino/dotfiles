@@ -52,7 +52,7 @@ just -- dotfiles --help
 
 Use `just tui` or `nix run --no-update-lock-file .#dotfiles` to open the three menus:
 
-- **Configuration:** view or edit your local identity and app inventory.
+- **Configuration:** initialize a new private draft, or view and edit your local identity and app inventory.
 - **Backup & Recovery:** generate or import an age key, encrypt, verify or restore a backup.
 - **System:** sync, check, build, preview, switch, diagnose and update.
 

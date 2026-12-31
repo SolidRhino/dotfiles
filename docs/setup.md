@@ -17,11 +17,12 @@ Choose one:
 **New configuration**
 
 ```sh
-mkdir -p ~/.config/nix-dotfiles
-bash -c 'umask 077; set -C; cat identity.json > ~/.config/nix-dotfiles/personal.json'
+nix run --no-update-lock-file .#dotfiles -- init
 ```
 
-Edit the local file: set the profile to `personal`, update your username, hostname, Git identity, SSH aliases and app inventory. The command above refuses to overwrite an existing file.
+Alternatively, open `just tui` and choose **Configuration → Initialize personal configuration**. The manager creates a new private draft (mode `0600`) outside Git and prints its location; it never replaces an existing file or activates the system.
+
+Open that file in any local text editor (the initial draft does not require Nixvim). Review the username and hostname, enter your Git name and email, optionally supply a public SSH signing key, and review the SSH aliases and app inventories. macOS starts with the required Setapp and VS Code casks; Linux starts with empty explicit inventories. Change the profile from `example` to `personal` only after completing your configuration. Keep the file owner-only: `chmod 600 ~/.config/nix-dotfiles/personal.json` (adjust for a custom path). The build and preview commands validate the file before it enters the Nix store.
 
 **Restore an existing configuration**
 

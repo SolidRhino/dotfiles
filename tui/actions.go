@@ -322,6 +322,8 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 			return e
 		}
 		return installPersonal(root, normalized, c)
+	case "init":
+		return initPersonal(root, c)
 	case "edit":
 		p, e := personalPath(root)
 		if e != nil {
