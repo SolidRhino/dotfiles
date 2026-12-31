@@ -157,6 +157,16 @@ reject_scan() {
   fi
 }
 reject_scan staged
+
+# Lockfile updates publish with GITHUB_TOKEN, so verify the same scanner
+# recognizes a fabricated credential in the actual lockfile path.
+git reset -q HEAD -- dummy.txt
+printf '{"nodes":{"fixture":{"locked":{"private":"%s"}}}}\n' "$token" > flake.lock
+git add flake.lock
+reject_scan staged
+git rm -q -f flake.lock
+git add dummy.txt
+
 git commit -qm "synthetic scanner test"
 git rm -q dummy.txt
 git commit -qm "remove synthetic match"
