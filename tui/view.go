@@ -36,13 +36,61 @@ func wrap(text string, width int) []string {
 	return lines
 }
 
-func (m model) View() string {
+func (m model) viewWidth() int {
 	width := m.width
 	if width <= 0 {
 		width = 80
 	}
 	// Keep a compact left-aligned frame in very wide terminals.
-	width = min(width, 92)
+	return min(width, 92)
+}
+
+func (m model) confirmationPrompt() string {
+	target := m.items()[m.cursor].title
+	if m.backupLabel != "" {
+		target += " (" + m.backupLabel + ")"
+	}
+	return "Confirm " + target + "?"
+}
+
+const confirmationControls = "[y/N]"
+
+func (m model) compactConfirmationLines() []string {
+	width := m.viewWidth()
+	lines := wrap(m.confirmationPrompt(), width)
+	return append(lines, wrap(confirmationControls, width)...)
+}
+
+func (m model) confirmationFits() bool {
+	return m.width >= len(confirmationControls) && m.height > 0 && len(m.compactConfirmationLines()) <= m.height
+}
+
+// When even the full-width prompt cannot fit, keep cancellation available and
+// require a resize before accepting confirmation of a potentially hidden target.
+func (m model) compactConfirmationView() string {
+	lines := m.compactConfirmationLines()
+	if !m.confirmationFits() {
+		width := m.viewWidth()
+		cancel := wrap("[N] Cancel", width)
+		lines = append(wrap("Resize to confirm", width), cancel...)
+		if m.height > 0 && len(lines) > m.height {
+			lines = cancel
+		}
+		if m.height > 0 && len(lines) > m.height {
+			lines = []string{"N"}
+		}
+	}
+	for i, line := range lines {
+		lines[i] = m.style.Warning(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m model) View() string {
+	if m.confirm && !m.confirmationFits() {
+		return m.compactConfirmationView()
+	}
+	width := m.viewWidth()
 	indent := "  "
 	if width < 20 {
 		indent = ""
@@ -121,11 +169,7 @@ func (m model) View() string {
 	}
 	footer := []string{}
 	if m.confirm {
-		target := items[m.cursor].title
-		if m.backupLabel != "" {
-			target += " (" + m.backupLabel + ")"
-		}
-		appendWrapped(&footer, "Confirm "+target+"? [y/N]", s.Warning)
+		appendWrapped(&footer, m.confirmationPrompt()+" "+confirmationControls, s.Warning)
 	} else if picking {
 		appendWrapped(&footer, "↑/↓ or j/k  Enter select  Esc cancel", s.Accent)
 	} else {
@@ -176,6 +220,11 @@ func (m model) View() string {
 	if m.height > 0 && len(header)+len(details)+len(footer)+3 > m.height {
 		header = header[:1]
 		details = nil
+	}
+	// A confirmation is more important than the surrounding menu and stale
+	// status. Give it the entire viewport if even the minimal frame cannot fit.
+	if m.confirm && m.height > 0 && len(header)+len(details)+len(footer)+2 > m.height {
+		return m.compactConfirmationView()
 	}
 	maxRows := len(items)
 	if m.height > 0 {
