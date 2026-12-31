@@ -14,6 +14,7 @@
   username,
   identity,
   omp-nix,
+  mcp-nixos,
   nixvim,
   claude-code-nix,
 }:
@@ -45,6 +46,7 @@
         username
         identity
         omp-nix
+        mcp-nixos
         nixvim
         claude-code-nix
         ;

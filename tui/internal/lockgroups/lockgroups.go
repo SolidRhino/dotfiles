@@ -27,7 +27,7 @@ var groups = []struct {
 	}},
 	// Keep both browser sources together so ESR updates remain independent.
 	{"firefox", []string{"firefox-darwin", "betterfox"}},
-	{"omp", []string{"omp-nix"}},
+	{"omp", []string{"omp-nix", "mcp-nixos"}},
 	{"claude", []string{"claude-code-nix"}},
 }
 

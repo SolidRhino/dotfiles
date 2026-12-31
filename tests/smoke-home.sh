@@ -131,3 +131,4 @@ test "$(env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$X
   XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" PATH="$PATH" TERM="$TERM" \
   "$bin/omp" config get symbolPreset | tr -d '"')" = nerd
 echo "OMP config parser OK"
+python3 tests/smoke-mcp-nixos.py "$generation/home-path"

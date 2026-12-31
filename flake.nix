@@ -79,6 +79,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Stable MCP-NixOS release. Its scoped package factory upgrades FastMCP
+    # only for this server, not other Python packages in the shared package set.
+    mcp-nixos = {
+      url = "github:utensils/mcp-nixos/v3.2.2";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+
     # Use the maintained editor configuration rather than a second plain Neovim.
     # Its optional Refine integration only activates on Macs with Refine installed.
     nixvim = {

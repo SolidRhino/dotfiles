@@ -148,7 +148,7 @@ func printInputs(out io.Writer, raw []byte) error {
 	for name, ref := range root.Inputs {
 		switch name {
 		case "nixpkgs", "nix-darwin", "nix-homebrew", "home-manager", "nixvim", "nix4vscode",
-			"firefox-darwin", "betterfox", "omp-nix", "claude-code-nix", "flake-parts", "git-hooks":
+			"firefox-darwin", "betterfox", "omp-nix", "mcp-nixos", "claude-code-nix", "flake-parts", "git-hooks":
 		default:
 			if !strings.HasPrefix(name, "brew-tap-") {
 				continue

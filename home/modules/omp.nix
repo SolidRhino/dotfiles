@@ -13,10 +13,19 @@
 # Keys omp owns at runtime (onboarding, `/settings`) are intentionally absent:
 # `settings` rewrites the file on each switch, so anything listed here is
 # overwritten rather than merged.
-{ omp-nix, ... }:
+{
+  omp-nix,
+  mcp-nixos,
+  pkgs,
+  ...
+}:
 
 {
   imports = [ omp-nix.homeManagerModules.default ];
+
+  # The repo-local .omp/mcp.json launches this executable directly on PATH.
+  # The upstream package factory leaves the global Python package set intact.
+  home.packages = [ (mcp-nixos.lib.mkMcpNixos { inherit pkgs; }) ];
 
   programs.omp = {
     enable = true;
