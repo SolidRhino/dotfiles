@@ -562,11 +562,11 @@
         "nixpkgs-darwin-x64": "nixpkgs-darwin-x64"
       },
       "locked": {
-        "lastModified": 1798583385,
-        "narHash": "sha256-RbdSxkZXlEZGJhr9hDqpvV1Cst7+LgynmYpBrQBpD6I=",
+        "lastModified": 1798667391,
+        "narHash": "sha256-sOMAz9rX/16lMDXsecFC6LvvfM+ixN0BKSbz/1zaGuU=",
         "owner": "can1357",
         "repo": "oh-my-pi",
-        "rev": "34448fa3d4399b8c973bf2c7ba3c481c559581ee",
+        "rev": "aae4d6b60ee7ab2cfbe9fe83bf09160ecc2d97b4",
         "type": "github"
       },
       "original": {
