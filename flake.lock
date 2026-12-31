@@ -518,11 +518,11 @@
         "refine": "refine"
       },
       "locked": {
-        "lastModified": 1798691852,
-        "narHash": "sha256-WO0rRzdBnv6T5AI7DO3QR4xV/FMA7GmXUXZaJ3WsDmk=",
+        "lastModified": 1798701661,
+        "narHash": "sha256-J/G2DBoDyMuWRFiTJEU97Q+jnEEG0tT2Zs9PcjHp+oM=",
         "owner": "SolidRhino",
         "repo": "nixvim",
-        "rev": "9afa77f4754d8fa370721ba207dc0af563637b22",
+        "rev": "eec5705374fc4275ce4155246d43fcef2cd46676",
         "type": "github"
       },
       "original": {
