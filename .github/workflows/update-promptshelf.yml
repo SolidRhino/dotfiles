@@ -152,6 +152,18 @@ jobs:
           fi
           git diff --exit-code
           test "$(git write-tree)" = "$EXPECTED_TREE"
+          mkdir -p "$RUNNER_TEMP/promptshelf-validation"
+          jq -n --arg system "$EXPECTED_SYSTEM" --arg tree "$EXPECTED_TREE" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" '{system: $system, tree: $tree, attempt: $attempt}' \
+            > "$RUNNER_TEMP/promptshelf-validation/attestation.json"
+
+      - name: Attest the validated tree and native platform
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: promptshelf-validated-${{ github.run_attempt }}-${{ matrix.system }}
+          path: ${{ runner.temp }}/promptshelf-validation/attestation.json
+          if-no-files-found: error
+          retention-days: 1
 
   propose:
     needs: [prepare, validate]
@@ -166,6 +178,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Download successful native-build attestations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: promptshelf-validated-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/promptshelf-validation
+
       - name: Propose only the exact natively validated pin manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -174,6 +192,10 @@ jobs:
           BASE: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # Aggregate success can hide an unallocated native runner. Refuse to
+          # write until every platform attests the same tree in this attempt.
+          python3 -B .github/scripts/update-promptshelf.py verify-attestations \
+            "$RUNNER_TEMP/promptshelf-validation" "$VALIDATED_TREE" "$GITHUB_RUN_ATTEMPT"
           # Never execute candidate code or downloaded binaries with write permissions.
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$current" != "$BASE" ]]; then
