@@ -108,8 +108,64 @@ doctor:
 
 # Explicit backup of mutable macOS settings, not part of activation
 backup:
-    @if [ "$(uname -s)" != Darwin ]; then echo "Mackup is only configured on macOS"; exit 1; fi
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" != Darwin ]]; then
+      echo "Mackup is only configured on macOS" >&2
+      exit 1
+    fi
+    # Do not let a stale generation or a customized app definition expand the scope.
+    if ! cmp -s home/mackup/mackup.cfg "$HOME/.mackup.cfg"; then
+      echo "Mackup policy is missing or differs from this checkout; review and activate the updated configuration first." >&2
+      exit 1
+    fi
+    # Every component below HOME must be an ordinary directory (or absent),
+    # and the final preference an ordinary file (or absent). Mackup follows
+    # aliases, including in its destination, before replacing existing files.
+    check_preference_path() {
+      local remaining="$1" current="$HOME" component
+      while [[ "$remaining" == */* ]]; do
+        component=${remaining%%/*}
+        remaining=${remaining#*/}
+        if [[ -z "$component" || "$component" == . || "$component" == .. ]]; then
+          echo "Refusing an invalid preference path: $1" >&2
+          return 1
+        fi
+        current="$current/$component"
+        if [[ -L "$current" || ( -e "$current" && ! -d "$current" ) ]]; then
+          echo "Refusing a symlink or non-directory preference ancestor: $current" >&2
+          return 1
+        fi
+      done
+      if [[ -z "$remaining" || "$remaining" == . || "$remaining" == .. ]]; then
+        echo "Refusing an invalid preference path: $1" >&2
+        return 1
+      fi
+      current="$current/$remaining"
+      if [[ -L "$current" || ( -e "$current" && ! -f "$current" ) ]]; then
+        echo "Refusing to back up a non-regular preference file: $current" >&2
+        return 1
+      fi
+    }
+    # The configured iCloud destination is a distinct, ordinary directory tree.
+    destination='Library/Mobile Documents/com~apple~CloudDocs/Mackup-Preferences'
+    for definition in home/mackup/apps/*.cfg; do
+      if ! cmp -s "$definition" "$HOME/.mackup/${definition##*/}"; then
+        echo "Mackup preference definition differs from this checkout: ${definition##*/}" >&2
+        exit 1
+      fi
+      # Check both complete paths before Mackup can copy or overwrite anything.
+      while IFS= read -r path; do
+        [[ -z "$path" ]] && continue
+        check_preference_path "$path"
+        check_preference_path "$destination/$path"
+      done < <(sed '1,/^\[configuration_files\]$/d' "$definition")
+    done
     mackup backup --force
+
+# Audit the policy, and on macOS exercise just backup against a synthetic HOME.
+backup-test:
+    python3 -B tests/test-mackup.py
 
 # Keep the repair path usable even if an input changed before the lock did.
 update:
