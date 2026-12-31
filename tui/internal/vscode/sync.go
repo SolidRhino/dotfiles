@@ -236,29 +236,68 @@ func plan(wanted map[string]extension, current map[string]string) reconciliation
 	return p
 }
 
+// Resolve the same application bundle used by the official launcher, including
+// the Homebrew symlink, before checking its version or portable data directory.
+func bundleContents(cli string) (string, error) {
+	// EvalSymlinks alone preserves relative paths; resolve to the absolute
+	// four-level Contents/Resources/app/bin/code layout, as pathlib.resolve.
+	absolute, err := filepath.Abs(cli)
+	if err != nil {
+		return "", err
+	}
+	path, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	contents, ok := contentsFromCLI(path)
+	if !ok {
+		return "", errors.New("VS Code CLI does not resolve to an application bundle.")
+	}
+	return contents, nil
+}
+
+func contentsFromCLI(path string) (string, bool) {
+	for _, part := range []string{"code", "bin", "app", "Resources"} {
+		if filepath.Base(path) != part {
+			return "", false
+		}
+		path = filepath.Dir(path)
+	}
+	return path, filepath.Base(path) == "Contents" && filepath.Ext(filepath.Dir(path)) == ".app"
+}
+
+// Resolve the existing ancestors of an absent CLI, retaining the missing
+// suffix. A dangling symlink (including an ancestor) is not an absent CLI.
+func resolveMissingCLI(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+		return "", err
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", err
+	}
+	resolved, err = resolveMissingCLI(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filepath.Base(path)), nil
+}
+
 // macOS bundle plist may be XML or binary. Read it without launching
 // VS Code, using the same metadata for diagnostics and mutation guards.
 func editorVersion(cli string) (*string, error) {
 	if !executable(cli) {
 		return nil, nil
 	}
-	// EvalSymlinks alone preserves relative paths; resolve to the absolute
-	// four-level Contents/Resources/app/bin/code layout, as pathlib.resolve.
-	absolute, err := filepath.Abs(cli)
+	contents, err := bundleContents(cli)
 	if err != nil {
 		return nil, err
 	}
-	path, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return nil, err
-	}
-	for i := 0; i < 4; i++ {
-		path = filepath.Dir(path)
-	}
-	if filepath.Base(path) != "Contents" {
-		return nil, errors.New("VS Code CLI does not resolve to an application bundle.")
-	}
-	plist := filepath.Join(path, "Info.plist")
+	plist := filepath.Join(contents, "Info.plist")
 	file, err := os.Open(plist)
 	if err != nil {
 		return nil, err
@@ -371,6 +410,81 @@ type runner struct {
 	verify func(map[string]extension) error
 }
 
+// Only the default local profile is managed. Redirections would make the CLI
+// inventory differ from the on-disk inventory used by doctor and fallback.
+// Reject rather than silently switching profiles or comparing equal inventories
+// from two distinct profiles. Never include environment values in diagnostics.
+func (r runner) requireDefaultProfile() error {
+	for _, key := range []string{"VSCODE_PORTABLE", "VSCODE_EXTENSIONS", "VSCODE_APPDATA", "VSCODE_DEV"} {
+		if os.Getenv(key) != "" {
+			return fmt.Errorf("Unsupported VS Code profile context: unset %s and run just diff again.", key)
+		}
+	}
+	// First activation may not have installed the CLI yet. A cache-only plan
+	// remains safe; apply checks the newly installed bundle before using it.
+	// If the CLI exists, resolve its bundle even when it is not executable.
+	contents, err := bundleContents(r.cli)
+	if errors.Is(err, os.ErrNotExist) {
+		absolute, absErr := filepath.Abs(r.cli)
+		if absErr != nil {
+			return fmt.Errorf("Cannot verify VS Code default profile: %w", absErr)
+		}
+		resolved, resolveErr := resolveMissingCLI(absolute)
+		if resolveErr != nil {
+			return fmt.Errorf("Cannot verify VS Code default profile: %w", resolveErr)
+		}
+		var knownBundle bool
+		contents, knownBundle = contentsFromCLI(resolved)
+		if !knownBundle {
+			return nil
+		}
+	} else if err != nil {
+		return err
+	}
+	// macOS portable mode is auto-detected beside the resolved .app, not
+	// beside the Homebrew CLI symlink. Even an ambiguous entry is unsafe.
+	portable := filepath.Join(filepath.Dir(filepath.Dir(contents)), "code-portable-data")
+	if _, err := os.Lstat(portable); err == nil {
+		return errors.New("Unsupported VS Code portable profile: code-portable-data exists beside the application; use the standard local installation.")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("Cannot verify VS Code default profile: %w", err)
+	}
+	if _, err := os.Lstat(filepath.Dir(contents)); errors.Is(err, os.ErrNotExist) {
+		return nil // known app path, but the app has not been installed
+	} else if err != nil {
+		return fmt.Errorf("Cannot verify VS Code default profile: %w", err)
+	}
+	return requireStableProduct(contents)
+}
+
+// The official CLI derives user data and extension locations from product.json.
+// A VS Code-family app with the same version but different product metadata
+// is not the standard stable Microsoft installation managed here.
+func requireStableProduct(contents string) error {
+	file, err := os.Open(filepath.Join(contents, "Resources", "app", "product.json"))
+	if err != nil {
+		return fmt.Errorf("Cannot verify VS Code product metadata: %w", err)
+	}
+	defer file.Close()
+	var product struct {
+		NameShort        string `json:"nameShort"`
+		ApplicationName  string `json:"applicationName"`
+		Quality          string `json:"quality"`
+		BundleIdentifier string `json:"darwinBundleIdentifier"`
+		DataFolderName   string `json:"dataFolderName"`
+		Portable         string `json:"portable"`
+	}
+	if err := decode(file, &product); err != nil {
+		return errors.New("Cannot verify VS Code product metadata.")
+	}
+	if product.NameShort != "Code" || product.ApplicationName != "code" || product.Quality != "stable" ||
+		product.BundleIdentifier != "com.microsoft.VSCode" || product.DataFolderName != ".vscode" ||
+		(product.Portable != "" && product.Portable != "code-portable-data") {
+		return errors.New("Unsupported VS Code product: only the official stable default local profile is managed.")
+	}
+	return nil
+}
+
 func (r runner) command(args ...string) *exec.Cmd {
 	cmd := exec.Command(r.cli, args...)
 	// The official CLI may otherwise delegate to a remote editor when
@@ -382,6 +496,9 @@ func (r runner) command(args ...string) *exec.Cmd {
 }
 
 func (r runner) installed() (map[string]string, error) {
+	if err := r.requireDefaultProfile(); err != nil {
+		return nil, err
+	}
 	if r.list != nil {
 		return r.list()
 	}
@@ -414,6 +531,9 @@ func (r runner) run(expected string, args ...string) error {
 	// The app can change after the initial check; recheck immediately before
 	// each install or uninstall rather than relying on a stale preview.
 	if err := r.requireEditorVersion(expected); err != nil {
+		return err
+	}
+	if err := r.requireDefaultProfile(); err != nil {
 		return err
 	}
 	if r.mutate != nil {
@@ -591,6 +711,9 @@ func Run(args []string, in io.Reader, out, stderr io.Writer) error {
 	writeJSON := func(value any) error { return json.NewEncoder(out).Encode(value) }
 	switch mode {
 	case "doctor":
+		if err = r.requireDefaultProfile(); err != nil {
+			break
+		}
 		var current map[string]string
 		current, err = localInventory(r.root)
 		if err == nil {

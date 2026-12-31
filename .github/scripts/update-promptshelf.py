@@ -16,6 +16,7 @@ HASH_FIELDS = ("macosHash", "sourceHash", "cargoHash", "pnpmHash")
 FETCHERS = {"sourceHash": "src", "cargoHash": "cargoDeps", "pnpmHash": "pnpmDeps"}
 FAKE_HASH = "sha256-" + "A" * 43 + "="
 NIX_FLAGS = ["--no-update-lock-file", "--no-write-lock-file"]
+NATIVE_SYSTEMS = ("x86_64-linux", "aarch64-linux", "aarch64-darwin")
 
 
 def version_parts(version):
@@ -161,6 +162,22 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates)
 
 
+def verify_attestations(directory, tree, attempt):
+    if not re.fullmatch(r"[0-9a-f]{40}", tree) or not re.fullmatch(r"[1-9][0-9]*", attempt):
+        raise ValueError("Invalid candidate tree or run attempt")
+    expected = {f"promptshelf-validated-{attempt}-{system}": system for system in NATIVE_SYSTEMS}
+    if {entry.name for entry in directory.iterdir()} != set(expected):
+        raise ValueError("Expected exactly one current-attempt attestation for each native platform")
+    for name, system in expected.items():
+        artifact = directory / name
+        path = artifact / "attestation.json"
+        if (artifact.is_symlink() or not artifact.is_dir()
+                or set(artifact.iterdir()) != {path} or path.is_symlink() or not path.is_file()):
+            raise ValueError(f"Invalid native attestation artifact for {system}")
+        if read_json(path) != {"system": system, "tree": tree, "attempt": attempt}:
+            raise ValueError(f"Native validation attestation mismatch for {system}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -169,8 +186,15 @@ def main():
         command.add_argument("release", type=Path)
         if name == "apply":
             command.add_argument("candidate", type=Path)
+    verify = sub.add_parser("verify-attestations")
+    verify.add_argument("directory", type=Path)
+    verify.add_argument("tree")
+    verify.add_argument("attempt")
     args = parser.parse_args()
     try:
+        if args.command == "verify-attestations":
+            verify_attestations(args.directory, args.tree, args.attempt)
+            return
         current = checked_pins(read_json(PINS))
         release = read_json(args.release)
         selected = discover(current, release)
@@ -188,7 +212,7 @@ def main():
             if args.command == "verify-current" and result != current:
                 raise ValueError("Resolved current hashes differ from the pinned hashes")
         print(json.dumps(result, separators=(",", ":")))
-    except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"PromptShelf update refused: {error}\n")
 
 

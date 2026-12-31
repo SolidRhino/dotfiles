@@ -69,11 +69,13 @@ cat > "$DOTFILES_VSCODE_DATA/User/settings.json" <<'JSON'
 JSON
 # Every invocation by the actual reconciliation script must target the scratch
 # profile. Mirror the bundle CLI layout and verified editor metadata so the
-# version check reads the same Info.plist as the downloaded official app.
+# profile and version guards read the same product.json and Info.plist as the
+# downloaded, checksum- and signature-verified official app.
 fixture_contents="$state/fixture/Visual Studio Code.app/Contents"
 fixture_cli="$fixture_contents/Resources/app/bin/code"
 mkdir -p "$(dirname "$fixture_cli")"
 cp "$app/Contents/Info.plist" "$fixture_contents/Info.plist"
+cp "$app/Contents/Resources/app/product.json" "$fixture_contents/Resources/app/product.json"
 cat > "$fixture_cli" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail

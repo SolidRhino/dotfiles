@@ -68,7 +68,7 @@ func TestRunWritesOnlyPrivateCanonicalOutput(t *testing.T) {
 }
 
 func TestRunPrivateFileChecks(t *testing.T) {
-	for _, kind := range []string{"repo", "repo-symlink", "insecure-mode", "hardlink", "directory", "missing", "malformed"} {
+	for _, kind := range []string{"repo", "repo-symlink", "private-symlink", "insecure-mode", "hardlink", "directory", "missing", "malformed"} {
 		t.Run(kind, func(t *testing.T) {
 			repo, state, input := dirs(t)
 			switch kind {
@@ -82,6 +82,12 @@ func TestRunPrivateFileChecks(t *testing.T) {
 				if err := os.Symlink(target, input); err != nil {
 					t.Fatal(err)
 				}
+			case "private-symlink":
+				link := filepath.Join(state, "link")
+				if err := os.Symlink(input, link); err != nil {
+					t.Fatal(err)
+				}
+				input = link
 			case "insecure-mode":
 				if err := os.Chmod(input, 0644); err != nil {
 					t.Fatal(err)
@@ -106,14 +112,13 @@ func TestRunPrivateFileChecks(t *testing.T) {
 			}
 		})
 	}
-	// The former helper resolved symlinks. A safe private target outside
-	// the checkout is still valid, including the /var -> /private/var alias.
+	// Ancestor directory aliases remain valid, including /var -> /private/var.
 	repo, state, input := dirs(t)
-	link := filepath.Join(state, "link")
-	if err := os.Symlink(input, link); err != nil {
+	link := filepath.Join(filepath.Dir(state), "link")
+	if err := os.Symlink(state, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := invoke(t, link, repo, "fixture-user", "Linux", filepath.Join(state, "normalized.json")); err != nil {
+	if err := invoke(t, filepath.Join(link, filepath.Base(input)), repo, "fixture-user", "Linux", filepath.Join(state, "normalized.json")); err != nil {
 		t.Fatal(err)
 	}
 }

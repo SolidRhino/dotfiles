@@ -11,34 +11,15 @@ in
     ".hushlogin".text = "";
   }
   // lib.optionalAttrs isDarwin {
-    # mackup reads both files and runs only on macOS.
-    ".mackup.cfg".text = ''
-      [storage]
-      engine = icloud
-
-      [mackup]
-      mode = copy
-
-      [applications_to_ignore]
-      fish
-      git
-      lazygit
-      mackup
-      mise
-      neovim
-      ssh
-      starship
-      wget
-    '';
-
-    ".mackup/intellijidea-modern.cfg".text = ''
-      [application]
-      name = IntelliJ IDEA (modern)
-
-      [configuration_files]
-      Library/Application Support/JetBrains/IntelliJIdea2025.3
-      Library/Application Support/JetBrains/IntelliJIdea2026.2
-    '';
+    # Use only repository-owned application definitions with audited individual
+    # preference files. Mackup otherwise treats an empty allowlist as all apps.
+    ".mackup.cfg".text = builtins.readFile ../mackup/mackup.cfg;
+    ".mackup/dotfiles-keyboard-preferences.cfg".text =
+      builtins.readFile ../mackup/apps/dotfiles-keyboard-preferences.cfg;
+    ".mackup/dotfiles-rectangle-preferences.cfg".text =
+      builtins.readFile ../mackup/apps/dotfiles-rectangle-preferences.cfg;
+    ".mackup/dotfiles-intellij-preferences.cfg".text =
+      builtins.readFile ../mackup/apps/dotfiles-intellij-preferences.cfg;
   };
 
   # 1Password shell plugins, written by `op plugin init`. Sourcing is guarded

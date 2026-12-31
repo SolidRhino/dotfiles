@@ -124,6 +124,8 @@ func fakeShell(t *testing.T) string {
 	return "#!" + path + "\nset -eu\n"
 }
 
+const stableProduct = `{"nameShort":"Code","applicationName":"code","quality":"stable","darwinBundleIdentifier":"com.microsoft.VSCode","dataFolderName":".vscode"}`
+
 const plistXML = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -138,6 +140,7 @@ func TestDoctorIsReadOnlyAndReportsDrift(t *testing.T) {
 	root := filepath.Join(home, ".vscode", "extensions")
 	write(t, filepath.Join(root, "extensions.json"), `[{"identifier":{"id":"test.keep"},"version":"1.0.0"},{"identifier":{"id":"test.extra"},"version":"1.0.0"}]`, 0600)
 	contents := filepath.Join(home, "Visual Studio Code.app", "Contents")
+	write(t, filepath.Join(contents, "Resources", "app", "product.json"), stableProduct, 0600)
 	binary := filepath.Join(contents, "Resources", "app", "bin", "code")
 	log := filepath.Join(home, "unexpected")
 	t.Setenv("FIXTURE_LOG", log)
@@ -274,6 +277,7 @@ func TestVerifyArchives(t *testing.T) {
 func fixtureCLI(t *testing.T, root, version, body string) (cli, plist string) {
 	t.Helper()
 	contents := filepath.Join(root, "Visual Studio Code.app", "Contents")
+	write(t, filepath.Join(contents, "Resources", "app", "product.json"), stableProduct, 0600)
 	cli = filepath.Join(contents, "Resources", "app", "bin", "code")
 	plist = filepath.Join(contents, "Info.plist")
 	write(t, cli, body, 0700)
