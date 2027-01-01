@@ -37,7 +37,7 @@ just diff
 just switch
 ```
 
-Always review the preview before switching. macOS activates nix-darwin and Home Manager together; non-NixOS Linux activates standalone Home Manager. On NixOS, this repository's switch is refused: use your separate host flake instead.
+Always review the preview before switching. Linux displays a fresh preview of the selected source and requires an interactive confirmation, even when a matching saved preview exists. macOS activates nix-darwin and Home Manager together; non-NixOS Linux activates standalone Home Manager. On NixOS, this repository's switch is refused: use your separate host flake instead.
 
 ## Personal configuration and recovery
 

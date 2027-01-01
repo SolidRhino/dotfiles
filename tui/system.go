@@ -271,16 +271,11 @@ func systemActionWithRebuild(root, name string, c console, menu bool, run rebuil
 	}
 	env := os.Environ()
 	if menu {
-		if name == "switch" {
-			if !c.confirm("Run switch? It can remove undeclared apps and activate the system.") {
-				return errors.New("cancelled")
-			}
-		}
 		if name == "clean" && !c.confirm("Delete old generations and collect garbage (keep five)?") {
 			return errors.New("cancelled")
 		}
-		// TUI activation must show the normal rebuild confirmation regardless
-		// of automation flags inherited from a parent process.
+		// The rebuild owns activation confirmation after the preview. The
+		// interactive menu must not inherit unattended approval flags.
 		env = withoutEnv(env, "DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP")
 	}
 	r := systemRunner{root: root, env: env, in: os.Stdin, out: c.out, stderr: os.Stderr, rebuild: run}

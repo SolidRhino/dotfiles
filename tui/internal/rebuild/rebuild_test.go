@@ -336,11 +336,75 @@ func TestBuildAndLinux(t *testing.T) {
 	f.calls = nil
 	f.system = "Linux"
 	f.arch = "aarch64"
+	f.r.tty = func(io.Reader) bool { return true }
 	if err := f.r.run("switch"); err != nil {
 		t.Fatal(err)
 	}
 	f.requireCalls("sync", "source", "nh-switch-dry", "nh-switch")
 	f.requirePlan(false)
+}
+
+func TestLinuxSwitchRequiresApprovalAfterPreview(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		for _, answer := range []string{"n\n", "yes\n", ""} {
+			t.Run(fmt.Sprintf("saved=%t/answer=%q", saved, answer), func(t *testing.T) {
+				f := makeFixture(t)
+				f.system = "Linux"
+				if saved {
+					if err := f.r.run("diff"); err != nil {
+						t.Fatal(err)
+					}
+					f.calls = nil
+					f.out.Reset()
+				}
+				f.r.tty = func(io.Reader) bool { return answer != "" }
+				f.r.in = strings.NewReader(answer)
+				// Darwin-only flags must never approve a Linux switch.
+				f.enable("DOTFILES_CONFIRM_ZAP")
+				err := f.r.run("switch")
+				want := []string{"source", "nh-switch-dry"}
+				if !saved {
+					want = append([]string{"sync"}, want...)
+				}
+				if answer == "yes\n" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					want = append(want, "nh-switch")
+				} else if err == nil {
+					t.Fatal("activation proceeded without explicit approval")
+				}
+				f.requireCalls(want...)
+				f.requirePlan(answer != "yes\n")
+				if answer != "" {
+					output := f.out.String()
+					preview := strings.Index(output, "Previewing immutable source "+f.source)
+					prompt := strings.Index(output, "Activate this exact configuration")
+					if preview < 0 || prompt <= preview {
+						t.Fatalf("confirmation not presented after preview: %q", output)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestLinuxSwitchRejectsStalePreview(t *testing.T) {
+	f := makeFixture(t)
+	f.system = "Linux"
+	if err := f.r.run("diff"); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	f.source = "/nix/store/changed-source"
+	f.r.tty = func(io.Reader) bool { return true }
+	if err := f.r.run("switch"); err == nil || !strings.Contains(err.Error(), "Local configuration changed after preview") {
+		t.Fatalf("changed Linux preview: %v", err)
+	}
+	f.requireCalls("source")
+	if raw, err := os.ReadFile(f.plan); err != nil || string(raw) != storeFixture+"\n" {
+		t.Fatal("original preview modified")
+	}
 }
 
 func TestDiffAndSwitchSavedPreview(t *testing.T) {
