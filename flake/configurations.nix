@@ -41,25 +41,17 @@ let
 
   linuxSystems = builtins.filter (lib.hasSuffix "-linux") config.systems;
 
-  homeSpecialArgs = {
-    inherit
-      username
-      identity
-      omp-nix
-      mcp-nixos
-      nixvim
-      claude-code-nix
-      ;
-  };
-
   # Standalone Home Manager, for Linux hosts that are not managed by this
   # flake as NixOS (or that are not NixOS at all).
   mkLinuxHome =
     system:
     home-manager.lib.homeManagerConfiguration {
       pkgs = nixpkgs.legacyPackages.${system};
-      extraSpecialArgs = homeSpecialArgs;
-      modules = [ ../home/standalone.nix ];
+      extraSpecialArgs = { inherit username identity; };
+      modules = [
+        self.homeModules.default
+        ../home/standalone.nix
+      ];
     };
 in
 {
@@ -98,9 +90,9 @@ in
             useUserPackages = false;
 
             backupFileExtension = "hm-backup";
-            extraSpecialArgs = homeSpecialArgs;
+            extraSpecialArgs = { inherit username identity; };
             users.${username}.imports = [
-              ../home/default.nix
+              self.homeModules.default
               (import ../home/modules/vscode.nix { inherit nix4vscode brew-tap-cask; })
               (import ../home/modules/firefox.nix { inherit firefox-darwin betterfox; })
             ];
@@ -118,13 +110,16 @@ in
     );
 
     # The shared user configuration, for flakes that already provide `pkgs`.
-    # Bind package inputs here; importing hosts only need to supply username.
+    # Import the upstream OMP module statically: _module.args are only available
+    # after imports have been resolved. Consumers only need to supply username.
     homeModules.default = {
-      imports = [ ../home/default.nix ];
+      imports = [
+        ../home/default.nix
+        omp-nix.homeManagerModules.default
+      ];
       _module.args = {
         inherit
           identity
-          omp-nix
           mcp-nixos
           nixvim
           claude-code-nix
@@ -147,10 +142,6 @@ in
         inherit
           self
           home-manager
-          omp-nix
-          mcp-nixos
-          nixvim
-          claude-code-nix
           ;
         inherit (checked) username;
         identity = checked;

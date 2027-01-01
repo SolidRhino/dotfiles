@@ -13,10 +13,6 @@
   home-manager,
   username,
   identity,
-  omp-nix,
-  mcp-nixos,
-  nixvim,
-  claude-code-nix,
 }:
 {
   lib,
@@ -41,16 +37,7 @@
     useUserPackages = true;
 
     backupFileExtension = "hm-backup";
-    extraSpecialArgs = {
-      inherit
-        username
-        identity
-        omp-nix
-        mcp-nixos
-        nixvim
-        claude-code-nix
-        ;
-    };
+    extraSpecialArgs = { inherit username identity; };
     users.${username}.imports = [ self.homeModules.default ];
   };
 
