@@ -355,7 +355,7 @@ func (s snapshot) apply(p appPlans) error {
 	}
 	prefix, err := s.brewPrefix()
 	if err != nil {
-		return err
+		return fmt.Errorf("Application reconciliation setup failed: %w", err)
 	}
 	// Only the freshly displayed, exact approved plan reaches each helper.
 	// Use a noninteractive pipe, not the user's terminal.
@@ -365,9 +365,19 @@ func (s snapshot) apply(p appPlans) error {
 			env:  s.r.env, in: strings.NewReader(raw + "\n"), out: s.r.out, stderr: s.r.stderr})
 	}
 	if err = run(p.setappRaw, "_setapp", p.setappApps, "setapp-cli"); err != nil {
-		return err
+		return fmt.Errorf("Setapp reconciliation failed: %w", err)
 	}
-	return run(p.vscodeRaw, "_vscode", p.vscodeManifest, "code")
+	if err = run(p.vscodeRaw, "_vscode", p.vscodeManifest, "code"); err != nil {
+		return fmt.Errorf("VS Code reconciliation failed: %w", err)
+	}
+	return nil
+}
+
+// Activation and mutable app reconciliation are not one transaction.
+// Retain the source preview on a failed post-activation phase, but require
+// a fresh preview and approval of the remaining changes in recovery guidance.
+func postActivationFailure(err error) error {
+	return fmt.Errorf("System activation succeeded. Post-activation failure: %w. Preview retained. Inspect the failure, then run just diff and just switch again after reviewing the remaining changes. Nix rollback cannot undo mutable app changes.", err)
 }
 
 func (r runner) run(mode string) error {
@@ -448,10 +458,13 @@ func (r runner) run(mode string) error {
 		return err
 	}
 	if err = s.brewCleanup(p.brew); err != nil {
-		return err
+		return postActivationFailure(err)
 	}
 	if err = s.apply(p); err != nil {
-		return err
+		return postActivationFailure(err)
 	}
-	return removePlan(plan)
+	if err = removePlan(plan); err != nil {
+		return fmt.Errorf("System activation succeeded and post-activation steps finished, but preview cleanup failed. Inspect the preview path before running just diff again: %w", err)
+	}
+	return nil
 }
