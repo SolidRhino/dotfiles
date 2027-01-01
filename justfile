@@ -87,10 +87,8 @@ smoke:
 dotfiles *args:
     @nix run --no-update-lock-file .#dotfiles -- "$@"
 
-# Soft fast-forward; never overwrite local files. Keep rebuild preflight
-# non-blocking even if the packaged command itself cannot be started.
-sync:
-    @if ! just dotfiles sync; then echo "sync: manager unavailable, evaluating the local tree" >&2; fi
+# Explicit guarded fast-forward; report skipped or failed sync as an error.
+sync: (dotfiles "sync")
 
 # Build only; the Go manager syncs first.
 build: (dotfiles "build")

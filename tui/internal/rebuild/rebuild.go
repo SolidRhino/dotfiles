@@ -399,7 +399,7 @@ func (r runner) run(mode string) error {
 		}
 		if !hasPlan {
 			if err = r.runCommand("just", "sync"); err != nil {
-				return err
+				fmt.Fprintln(r.stderr, "sync preflight did not complete; evaluating the local tree")
 			}
 		}
 	}

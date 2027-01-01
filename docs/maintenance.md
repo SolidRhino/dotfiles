@@ -8,7 +8,7 @@
 | --- | --- |
 | `just tui` | Open Dotfiles Manager |
 | `just dotfiles <command>` | Run a manager command directly |
-| `just sync` | Safely fast-forward the checkout |
+| `just sync` | Safely fast-forward the checkout; report success or non-zero when skipped/failed |
 | `just check` | Lint and evaluate supported configurations |
 | `just smoke` | Build and smoke-test the public fixture on the native platform |
 | `just tui-test` | Run Go and recovery regression tests |

@@ -19,19 +19,27 @@ type entry struct {
 	title, detail, action string
 	confirm               bool
 }
+type commandKind uint8
+
+const (
+	personalCommand commandKind = iota
+	systemCommand
+)
+
 type section struct {
 	title, detail string
+	kind          commandKind
 	entries       []entry
 }
 
 var sections = []section{
-	{"Configuration", "Manage your local identity and declared applications.", []entry{
+	{"Configuration", "Manage your local identity and declared applications.", personalCommand, []entry{
 		{"Machine overview", "Local host, platform, personal file and encrypted backups", "machines", false},
 		{"Edit personal configuration", "Edit identity and app inventory; validate without Git plaintext", "edit", true},
 		{"Initialize personal configuration", "Create a new private draft; never overwrite or activate", "init", true},
 		{"Declared app inventory", "Show Homebrew, Setapp and App Store declarations", "apps", false},
 	}},
-	{"Backup & Recovery", "Protect and restore encrypted configuration and Firefox exports.", []entry{
+	{"Backup & Recovery", "Protect and restore encrypted configuration and Firefox exports.", personalCommand, []entry{
 		{"Key status and public recipient", "Show only the public key, never the private key", "key-status", false},
 		{"Generate local key", "Create an age key outside Git; never replace one", "key-generate", true},
 		{"Import recovery key", "Import from a local private file; no password manager dependency", "key-import", true},
@@ -41,9 +49,9 @@ var sections = []section{
 		{"Back up Firefox add-on settings", "Encrypt browser add-on exports separately from identity", "firefox-backup", true},
 		{"Restore Firefox add-on settings", "Restore private exports for import in Firefox", "firefox-restore", true},
 	}},
-	{"System", "Build, preview, activate and diagnose your system.", []entry{
+	{"System", "Build, preview, activate and diagnose your system.", systemCommand, []entry{
 		{"Check configuration", "Lint and evaluate the public fixture", "check", false},
-		{"Sync from upstream", "Existing guarded fast-forward", "sync", true},
+		{"Sync from upstream", "Guarded fast-forward; report skipped or failed sync", "sync", true},
 		{"Build", "Build only, without activating", "build", false},
 		{"Preview changes", "Preview the locked build and Homebrew / Setapp / VS Code changes", "diff", false},
 		{"Activate local configuration", "Review the selected source and macOS app cleanup, then confirm activation", "switch", false},
@@ -235,15 +243,40 @@ func (c console) confirm(message string) bool {
 	s, e := c.ask(message + " [y/N] ")
 	return e == nil && strings.EqualFold(s, "y")
 }
-func allowed(action string) bool {
-	for _, s := range sections {
-		for _, a := range s.entries {
-			if a.action == action {
-				return true
+
+// The menu sections and CLI-only actions are the command registry. Parsing,
+// help, and system dispatch use this same classification.
+var cliOnlyCommands = []string{"fmt", "lint", "eval", "eval-nixos", "backup", "shell"}
+
+type commandSpec struct {
+	kind commandKind
+	menu bool
+}
+
+func commandFor(name string) (commandSpec, bool) {
+	for _, section := range sections {
+		for _, action := range section.entries {
+			if action.action == name {
+				return commandSpec{kind: section.kind, menu: true}, true
 			}
 		}
 	}
-	return false
+	for _, action := range cliOnlyCommands {
+		if action == name {
+			return commandSpec{kind: systemCommand}, true
+		}
+	}
+	return commandSpec{}, false
+}
+
+func allowed(action string) bool {
+	spec, ok := commandFor(action)
+	return ok && spec.menu
+}
+
+func isSystemAction(name string) bool {
+	spec, ok := commandFor(name)
+	return ok && spec.kind == systemCommand
 }
 
 var errNotCheckoutRoot = errors.New("launch from the root of a dotfiles Git checkout")
@@ -285,7 +318,7 @@ func usage(out io.Writer) {
 			fmt.Fprintf(out, "  %-17s %s\n", action.action, action.detail)
 		}
 	}
-	fmt.Fprintln(out, "\nAdditional commands: fmt, lint, eval, eval-nixos, backup, shell")
+	fmt.Fprintln(out, "\nAdditional commands:", strings.Join(cliOnlyCommands, ", "))
 }
 
 func parseCommand(args []string, out io.Writer) (commandOptions, error) {
@@ -328,8 +361,11 @@ func parseCommand(args []string, out io.Writer) (commandOptions, error) {
 	if opts.action == "tui" && !opts.menu {
 		opts.action = ""
 	}
-	if opts.action != "" && !allowed(opts.action) && (opts.menu || !isSystemAction(opts.action)) {
-		return opts, errors.New("unknown command: " + opts.action)
+	if opts.action != "" {
+		spec, ok := commandFor(opts.action)
+		if !ok || (opts.menu && !spec.menu) {
+			return opts, errors.New("unknown command: " + opts.action)
+		}
 	}
 	if opts.backup != "" && opts.action != "verify" && opts.action != "restore" {
 		return opts, errors.New("--backup is only for verify and restore")
@@ -355,10 +391,6 @@ func main() {
 	}
 	root, err := findRepo(opts.repo)
 	if err != nil {
-		if opts.action == "sync" && errors.Is(err, errNotCheckoutRoot) {
-			fmt.Fprintln(os.Stderr, "sync: not a git checkout, evaluating the local tree")
-			return
-		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
