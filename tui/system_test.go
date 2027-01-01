@@ -272,11 +272,12 @@ func TestMenuDoesNotInheritCleanupFlags(t *testing.T) {
 			}, func() error { return nil })
 		return out.String(), err
 	}
-	if out, err := run(true, "n\n"); err == nil || strings.Contains(out, "1,1,1") || strings.Contains(out, ",,\n") {
-		t.Fatal("denied menu switch invoked rebuild")
-	}
-	if out, err := run(true, "y\n"); err != nil || !strings.HasSuffix(out, ",,\n") {
-		t.Fatalf("menu forwarded approval environment: %q, %v", out, err)
+	// Even with no input, the menu must reach rebuild without an early
+	// prompt: only the rebuild's post-preview confirmation can approve.
+	for _, input := range []string{"", "n\n", "y\n"} {
+		if out, err := run(true, input); err != nil || out != ",,\n" {
+			t.Fatalf("menu prompted before rebuild or forwarded approval environment: %q, %v", out, err)
+		}
 	}
 	if out, err := run(false, ""); err != nil || out != "1,1,1\n" {
 		t.Fatalf("direct CLI should preserve explicit unattended approval variables: %q, %v", out, err)

@@ -46,7 +46,7 @@ var sections = []section{
 		{"Sync from upstream", "Existing guarded fast-forward", "sync", true},
 		{"Build", "Build only, without activating", "build", false},
 		{"Preview changes", "Preview the locked build and Homebrew / Setapp / VS Code changes", "diff", false},
-		{"Activate local configuration", "Previewed activation with safety confirmations", "switch", true},
+		{"Activate local configuration", "Review the selected source and macOS app cleanup, then confirm activation", "switch", false},
 		{"Diagnostics", "Read-only diagnostics", "doctor", false},
 		{"Locked inputs", "Review pinned versions", "inputs", false},
 		{"Update inputs", "Refresh local lockfile; does not push", "update", true},
