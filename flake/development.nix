@@ -17,9 +17,19 @@
       # full native generation, so editor regressions fail early.
       checks = {
         nixvim = inputs'.nixvim.packages.default;
+        public-home-module = import ../tests/public-home-module.nix {
+          inherit pkgs;
+          inherit (inputs) self home-manager;
+        };
         ssh-git-portability = import ../tests/ssh-git-portability.nix {
           inherit pkgs;
           inherit (inputs) home-manager;
+        };
+      }
+      // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        public-nixos-module = import ../tests/public-nixos-module.nix {
+          inherit pkgs;
+          inherit (inputs) self nixpkgs omp-nix;
         };
       }
       // import ../nix/offline-checks.nix {

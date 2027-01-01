@@ -14,6 +14,9 @@ cmp flake.lock "$source_path/flake.lock"
 host=$(jq -er .hostname "$source_path/identity.json")
 nix eval --no-update-lock-file --raw "path:$source_path#darwinConfigurations.$host.config.homebrew.brewfile" > "$state/Brewfile"
 grep -q 'brew "maximlevey/tap/setapp-cli", trusted: true' "$state/Brewfile"
+for formula in uv xcodegen zstd glslang; do
+  grep -Fxq "brew \"$formula\", trusted: true" "$state/Brewfile" || { echo "Generated Brewfile missing $formula" >&2; exit 1; }
+done
 grep -q 'cask "refine"' "$state/Brewfile" || { echo 'Generated Brewfile missing Refine' >&2; exit 1; }
 grep -q 'cask "orbstack"' "$state/Brewfile" || { echo 'Generated Brewfile missing OrbStack' >&2; exit 1; }
 test "$(nix eval --no-update-lock-file --raw "path:$source_path#darwinConfigurations.$host.config.homebrew.prefix")" = /opt/homebrew

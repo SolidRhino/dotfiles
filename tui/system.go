@@ -47,76 +47,88 @@ func (r systemRunner) output(name string, args ...string) ([]byte, error) {
 	return r.command(name, args...).Output()
 }
 
-func (r systemRunner) warn(format string, args ...any) {
-	fmt.Fprintf(r.stderr, presentation.ForWriter(r.stderr).Warning("sync: ")+format+", evaluating the local tree\n", args...)
-}
+type syncOutcome string
 
-// Sync is a convenience, never a precondition for a rebuild. A tracked change,
-// missing upstream, unreachable origin, divergent history, or any collision
-// leaves local files untouched. Do not replace this with an ordinary git pull.
-func (r systemRunner) sync() {
+const (
+	syncUpdated syncOutcome = "synchronized"
+	syncCurrent syncOutcome = "up to date"
+	syncSkipped syncOutcome = "skipped"
+	syncFailed  syncOutcome = "failed"
+)
+
+// Sync never overwrites local files. Explicit calls report the result; rebuild
+// preflights may continue with the local tree if sync could not complete.
+func (r systemRunner) sync() (syncOutcome, error) {
 	if out, err := r.output("git", "rev-parse", "--is-inside-work-tree"); err != nil || strings.TrimSpace(string(out)) != "true" {
-		r.warn("not a git checkout")
-		return
+		return syncFailed, errors.New("not a git checkout")
 	}
 	status, err := r.output("git", "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
-		r.warn("cannot inspect tracked files")
-		return
+		return syncFailed, errors.New("cannot inspect tracked files")
 	}
 	if len(status) != 0 {
-		r.warn("tracked files are modified")
-		return
+		return syncSkipped, errors.New("tracked files are modified")
 	}
 	branch, err := r.output("git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	upstream := strings.TrimSpace(string(branch))
 	if err != nil || upstream == "" {
-		r.warn("no upstream branch")
-		return
+		return syncSkipped, errors.New("no upstream branch")
 	}
 	// Capture successful credential-helper noise; do not allow a prompt
-	// to hang an unattended operation.
-	fetch := r.command("git", "fetch", "--quiet")
+	// to hang an unattended operation. Prune stale tracking refs so a deleted
+	// remote branch cannot be mistaken for an up-to-date branch.
+	fetch := r.command("git", "fetch", "--quiet", "--prune")
 	fetch.Env = append(withoutEnv(r.env, "GIT_TERMINAL_PROMPT"), "GIT_TERMINAL_PROMPT=0")
 	if out, err := fetch.CombinedOutput(); err != nil {
-		r.warn("cannot reach origin")
 		fmt.Fprintln(r.stderr, strings.TrimRight(string(out), "\n"))
-		return
+		return syncFailed, errors.New("cannot fetch upstream")
 	}
 	counts, err := r.output("git", "rev-list", "--left-right", "--count", "HEAD..."+upstream)
 	fields := strings.Fields(string(counts))
 	if err != nil || len(fields) != 2 {
-		r.warn("cannot compare with %s", upstream)
-		return
+		return syncFailed, fmt.Errorf("cannot compare with %s", upstream)
 	}
 	ahead, aerr := strconv.Atoi(fields[0])
 	behind, berr := strconv.Atoi(fields[1])
 	if aerr != nil || berr != nil || ahead < 0 || behind < 0 {
-		r.warn("cannot compare with %s", upstream)
-		return
+		return syncFailed, fmt.Errorf("cannot compare with %s", upstream)
+	}
+	if ahead == 0 && behind == 0 {
+		return syncCurrent, nil
 	}
 	if behind == 0 {
-		return
+		return syncSkipped, fmt.Errorf("%d local commit(s) ahead of %s", ahead, upstream)
 	}
 	if ahead != 0 {
-		r.warn("%d local commit(s) diverge from %s", ahead, upstream)
-		return
+		return syncSkipped, fmt.Errorf("%d local commit(s) diverge from %s", ahead, upstream)
 	}
 	before, err := r.output("git", "rev-parse", "HEAD")
 	if err != nil {
-		r.warn("cannot determine previous revision")
-		return
+		return syncFailed, errors.New("cannot determine previous revision")
 	}
-	// The initial tracked-files check cannot see ignored/untracked files.
-	// --no-overwrite-ignore is essential: --ff-only alone silently overwrites
-	// ignored collisions and is not sufficient to protect local work.
+	// --ff-only alone silently overwrites ignored collisions. The initial
+	// tracked-files check cannot see ignored/untracked files.
 	if err := r.run("git", "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", upstream); err != nil {
-		r.warn("fast-forward to %s would overwrite a local file", upstream)
-		return
+		return syncFailed, fmt.Errorf("cannot fast-forward to %s safely: %w", upstream, err)
 	}
 	if err := r.run("git", "--no-pager", "log", "--oneline", "--no-decorate", strings.TrimSpace(string(before))+"..HEAD"); err != nil {
-		r.warn("could not display the updated commits")
+		fmt.Fprintln(r.stderr, "sync: could not display the updated commits")
 	}
+	return syncUpdated, nil
+}
+
+func (r systemRunner) reportSync(explicit bool) error {
+	outcome, err := r.sync()
+	if err != nil {
+		err = fmt.Errorf("sync %s: %w", outcome, err)
+		if explicit {
+			return err
+		}
+		fmt.Fprintf(r.stderr, "%s, evaluating the local tree\n", presentation.ForWriter(r.stderr).Warning(err.Error()))
+	} else if explicit || outcome == syncUpdated {
+		fmt.Fprintf(r.out, "sync: %s\n", outcome)
+	}
+	return nil
 }
 
 // Show only the recognized public pins, never the entire metadata or any
@@ -199,13 +211,10 @@ func (r systemRunner) runRebuild(name string) error {
 
 func (r systemRunner) action(name string) error {
 	switch name {
-	case "check":
-		return r.run("just", "check")
 	case "sync":
-		r.sync()
-		return nil
+		return r.reportSync(true)
 	case "build", "diff":
-		r.sync()
+		_ = r.reportSync(false)
 		return r.runRebuild(name)
 	case "switch":
 		return r.runRebuild(name)
@@ -223,20 +232,12 @@ func (r systemRunner) action(name string) error {
 		return r.run("nix", "run", "--inputs-from", ".", "nixpkgs#nh", "--", "clean", "all", "--keep", "5")
 	case "git-status":
 		return r.run("git", "status", "--short")
-	case "fmt", "lint", "eval", "eval-nixos", "backup", "shell", "update":
-		// Check/build definitions belong to Nix and the thin Just task layer.
+	}
+	if isSystemAction(name) {
+		// Remaining registered system actions are thin Just task wrappers.
 		return r.run("just", name)
 	}
 	return errors.New("unknown system action")
-}
-
-func isSystemAction(name string) bool {
-	switch name {
-	case "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status",
-		"fmt", "lint", "eval", "eval-nixos", "backup", "shell":
-		return true
-	}
-	return false
 }
 
 // A NixOS host imports this repository through its own private, hardware-aware
@@ -271,16 +272,11 @@ func systemActionWithRebuild(root, name string, c console, menu bool, run rebuil
 	}
 	env := os.Environ()
 	if menu {
-		if name == "switch" {
-			if !c.confirm("Run switch? It can remove undeclared apps and activate the system.") {
-				return errors.New("cancelled")
-			}
-		}
 		if name == "clean" && !c.confirm("Delete old generations and collect garbage (keep five)?") {
 			return errors.New("cancelled")
 		}
-		// TUI activation must show the normal rebuild confirmation regardless
-		// of automation flags inherited from a parent process.
+		// The rebuild owns activation confirmation after the preview. The
+		// interactive menu must not inherit unattended approval flags.
 		env = withoutEnv(env, "DOTFILES_CONFIRM_ZAP", "DOTFILES_CONFIRM_SETAPP_CLEANUP", "DOTFILES_CONFIRM_VSCODE_CLEANUP")
 	}
 	r := systemRunner{root: root, env: env, in: os.Stdin, out: c.out, stderr: os.Stderr, rebuild: run}

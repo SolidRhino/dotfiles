@@ -20,15 +20,13 @@ var groups = []struct {
 	inputs []string
 }{
 	{"foundation", []string{"nixpkgs", "flake-parts", "git-hooks", "home-manager", "nix-darwin", "nixvim"}},
-	{"brew", []string{
-		"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
-		"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",
-		"brew-tap-flux-markdown", "nix4vscode",
-	}},
 	// Keep both browser sources together so ESR updates remain independent.
 	{"firefox", []string{"firefox-darwin", "betterfox"}},
-	{"omp", []string{"omp-nix", "mcp-nixos"}},
-	{"claude", []string{"claude-code-nix"}},
+	{"apps", []string{
+		"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
+		"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",
+		"brew-tap-flux-markdown", "nix4vscode", "omp-nix", "mcp-nixos", "claude-code-nix",
+	}},
 }
 
 const maxLockBytes = 32 << 20

@@ -10,6 +10,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+func TestSwitchMenuLaunchesPreviewWithoutEarlyConfirmation(t *testing.T) {
+	m := model{group: 2, self: "dotfiles-manager", width: 96, height: 25}
+	for i, item := range m.items() {
+		if item.action != "switch" {
+			continue
+		}
+		m.cursor = i
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		if cmd == nil || next.(model).confirm {
+			t.Fatal("switch selection must launch the preview before asking for approval")
+		}
+		return
+	}
+	t.Fatal("switch action is missing from System menu")
+}
+
 func TestResponsiveView(t *testing.T) {
 	for _, size := range []struct{ width, height int }{{96, 25}, {65, 20}, {35, 12}, {25, 10}} {
 		for _, group := range []int{-1, 0, 1, 2} {

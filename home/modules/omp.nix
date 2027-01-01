@@ -1,8 +1,7 @@
 # omp (oh-my-pi), the coding agent. Upstream's prebuilt stable-release flake
 # provides the Home Manager module and a writable copy of the agent config:
 # omp locks and atomically rewrites it at runtime, so a store symlink fails.
-# The historical `omp-nix` input name is kept for compatibility with the
-# update group and module arguments.
+# The upstream Home Manager module is imported by homeModules.default.
 #
 # Keep `programs.omp.package` at the upstream prebuilt release default rather
 # than rebuilding the source package; Nix owns version updates.
@@ -14,15 +13,12 @@
 # `settings` rewrites the file on each switch, so anything listed here is
 # overwritten rather than merged.
 {
-  omp-nix,
   mcp-nixos,
   pkgs,
   ...
 }:
 
 {
-  imports = [ omp-nix.homeManagerModules.default ];
-
   # The repo-local .omp/mcp.json launches this executable directly on PATH.
   # The upstream package factory leaves the global Python package set intact.
   home.packages = [ (mcp-nixos.lib.mkMcpNixos { inherit pkgs; }) ];
@@ -158,7 +154,11 @@
         "slow"
       ];
 
-      dev.autoqaConsent = "granted";
+      # Keep automatic tool-issue reporting and its consent disabled.
+      dev = {
+        autoqa = false;
+        autoqaConsent = "denied";
+      };
     };
   };
 }

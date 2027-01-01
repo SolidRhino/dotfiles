@@ -324,19 +324,23 @@ func (s snapshot) preview(plan string) (appPlans, error) {
 }
 
 func (s snapshot) confirm(p appPlans) error {
-	if s.system != "Darwin" {
-		return nil
-	}
 	r := s.r
-	if r.envValue("DOTFILES_CONFIRM_ZAP") == "1" &&
+	if s.system == "Darwin" && r.envValue("DOTFILES_CONFIRM_ZAP") == "1" &&
 		(len(p.setapp.Remove) == 0 || r.envValue("DOTFILES_CONFIRM_SETAPP_CLEANUP") == "1") &&
 		(len(p.vscode.Remove) == 0 || r.envValue("DOTFILES_CONFIRM_VSCODE_CLEANUP") == "1") {
 		return nil
 	}
 	if !r.tty(r.in) {
-		return errors.New(consentError)
+		if s.system == "Darwin" {
+			return errors.New(consentError)
+		}
+		return errors.New("Linux activation requires interactive confirmation after the preview.")
 	}
-	fmt.Fprint(r.out, presentation.ForWriter(r.out).Warning("Activate this exact configuration (including Homebrew zap and previewed Setapp and VS Code changes)? [y/N] "))
+	prompt := "Activate this exact configuration? [y/N] "
+	if s.system == "Darwin" {
+		prompt = "Activate this exact configuration (including Homebrew zap and previewed Setapp and VS Code changes)? [y/N] "
+	}
+	fmt.Fprint(r.out, presentation.ForWriter(r.out).Warning(prompt))
 	answer, err := bufio.NewReader(r.in).ReadString('\n')
 	answer = strings.TrimSpace(answer)
 	if err != nil || (!strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes")) {
@@ -351,7 +355,7 @@ func (s snapshot) apply(p appPlans) error {
 	}
 	prefix, err := s.brewPrefix()
 	if err != nil {
-		return err
+		return fmt.Errorf("Application reconciliation setup failed: %w", err)
 	}
 	// Only the freshly displayed, exact approved plan reaches each helper.
 	// Use a noninteractive pipe, not the user's terminal.
@@ -361,9 +365,19 @@ func (s snapshot) apply(p appPlans) error {
 			env:  s.r.env, in: strings.NewReader(raw + "\n"), out: s.r.out, stderr: s.r.stderr})
 	}
 	if err = run(p.setappRaw, "_setapp", p.setappApps, "setapp-cli"); err != nil {
-		return err
+		return fmt.Errorf("Setapp reconciliation failed: %w", err)
 	}
-	return run(p.vscodeRaw, "_vscode", p.vscodeManifest, "code")
+	if err = run(p.vscodeRaw, "_vscode", p.vscodeManifest, "code"); err != nil {
+		return fmt.Errorf("VS Code reconciliation failed: %w", err)
+	}
+	return nil
+}
+
+// Activation and mutable app reconciliation are not one transaction.
+// Retain the source preview on a failed post-activation phase, but require
+// a fresh preview and approval of the remaining changes in recovery guidance.
+func postActivationFailure(err error) error {
+	return fmt.Errorf("System activation succeeded. Post-activation failure: %w. Preview retained. Inspect the failure, then run just diff and just switch again after reviewing the remaining changes. Nix rollback cannot undo mutable app changes.", err)
 }
 
 func (r runner) run(mode string) error {
@@ -395,7 +409,7 @@ func (r runner) run(mode string) error {
 		}
 		if !hasPlan {
 			if err = r.runCommand("just", "sync"); err != nil {
-				return err
+				fmt.Fprintln(r.stderr, "sync preflight did not complete; evaluating the local tree")
 			}
 		}
 	}
@@ -420,9 +434,14 @@ func (r runner) run(mode string) error {
 		if strings.TrimRight(string(data), "\n") != s.path {
 			return errors.New("Local configuration changed after preview; run just diff again.")
 		}
-		// App inventory is mutable: plan again and display before approval,
-		// even when the immutable source is unchanged.
-		p, err = s.replan()
+		// Review the current Linux changes, even with a matching saved
+		// source, before asking for approval. On Darwin, refresh the
+		// mutable app inventory as usual.
+		if s.system == "Linux" {
+			p, err = s.preview(plan)
+		} else {
+			p, err = s.replan()
+		}
 		if err != nil {
 			return err
 		}
@@ -439,10 +458,13 @@ func (r runner) run(mode string) error {
 		return err
 	}
 	if err = s.brewCleanup(p.brew); err != nil {
-		return err
+		return postActivationFailure(err)
 	}
 	if err = s.apply(p); err != nil {
-		return err
+		return postActivationFailure(err)
 	}
-	return removePlan(plan)
+	if err = removePlan(plan); err != nil {
+		return fmt.Errorf("System activation succeeded and post-activation steps finished, but preview cleanup failed. Inspect the preview path before running just diff again: %w", err)
+	}
+	return nil
 }
