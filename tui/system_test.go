@@ -114,25 +114,36 @@ func TestGuardedGitSync(t *testing.T) {
 		prepare     func(*testing.T, string, string)
 		advance     string
 		warning     string
+		outcome     syncOutcome
 		collision   string
 		fastForward bool
 	}{
 		{name: "fast-forward", advance: "tracked", fastForward: true},
-		{name: "dirty-tracked", advance: "tracked", warning: "tracked files are modified", collision: "tracked",
+		{name: "dirty-tracked", outcome: syncSkipped, advance: "tracked", warning: "tracked files are modified", collision: "tracked",
 			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "tracked", "local private content\n") }},
-		{name: "ignored-collision", advance: "ignored.txt", warning: "would overwrite a local file", collision: "ignored.txt",
+		{name: "ignored-collision", outcome: syncFailed, advance: "ignored.txt", warning: "cannot fast-forward", collision: "ignored.txt",
 			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "ignored.txt", "local private content\n") }},
-		{name: "untracked-collision", advance: "untracked", warning: "would overwrite a local file", collision: "untracked",
+		{name: "untracked-collision", outcome: syncFailed, advance: "untracked", warning: "cannot fast-forward", collision: "untracked",
 			prepare: func(t *testing.T, local, _ string) { putFixture(t, local, "untracked", "local private content\n") }},
-		{name: "diverged", advance: "tracked", warning: "diverge",
+		{name: "diverged", outcome: syncSkipped, advance: "tracked", warning: "diverge",
 			prepare: func(t *testing.T, local, _ string) {
 				putFixture(t, local, "local", "local\n")
 				gitFixture(t, local, "add", "local")
 				gitFixture(t, local, "commit", "-m", "local commit")
 			}},
-		{name: "missing-upstream", advance: "tracked", warning: "no upstream branch",
+		{name: "ahead", outcome: syncSkipped, warning: "ahead", prepare: func(t *testing.T, local, _ string) {
+			putFixture(t, local, "local", "local\n")
+			gitFixture(t, local, "add", "local")
+			gitFixture(t, local, "commit", "-m", "local commit")
+		}},
+		{name: "deleted-upstream", outcome: syncFailed, warning: "cannot compare", prepare: func(t *testing.T, local, upstream string) {
+			remote := gitFixture(t, local, "remote", "get-url", "origin")
+			gitFixture(t, remote, "config", "receive.denyDeleteCurrent", "ignore")
+			gitFixture(t, upstream, "push", "origin", "--delete", "main")
+		}},
+		{name: "missing-upstream", outcome: syncSkipped, advance: "tracked", warning: "no upstream branch",
 			prepare: func(t *testing.T, local, _ string) { gitFixture(t, local, "branch", "--unset-upstream") }},
-		{name: "unreachable-origin", advance: "tracked", warning: "cannot reach origin",
+		{name: "unreachable-origin", outcome: syncFailed, advance: "tracked", warning: "cannot fetch upstream",
 			prepare: func(t *testing.T, local, _ string) {
 				gitFixture(t, local, "remote", "set-url", "origin", filepath.Join(local, "missing"))
 			}},
@@ -143,26 +154,32 @@ func TestGuardedGitSync(t *testing.T) {
 				tc.prepare(t, local, upstream)
 			}
 			before := gitFixture(t, local, "rev-parse", "HEAD")
-			advanceFixture(t, upstream, tc.advance)
+			if tc.advance != "" {
+				advanceFixture(t, upstream, tc.advance)
+			}
 			var out, stderr bytes.Buffer
 			r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr}
-			if err := r.action("sync"); err != nil {
-				t.Fatal("sync should be soft", err)
+			err := r.action("sync")
+			if tc.fastForward {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.warning) || !strings.Contains(err.Error(), "sync "+string(tc.outcome)) {
+				t.Fatalf("incorrect explicit sync result: %v", err)
 			}
 			after := gitFixture(t, local, "rev-parse", "HEAD")
 			if tc.fastForward {
 				if after == before || after != gitFixture(t, upstream, "rev-parse", "HEAD") {
 					t.Fatal("fast-forward failed")
 				}
-				if !strings.Contains(out.String(), "upstream change") || stderr.Len() != 0 {
+				if !strings.Contains(out.String(), "upstream change") || !strings.Contains(out.String(), "synchronized") || stderr.Len() != 0 {
 					t.Fatalf("unexpected sync output: %s, %s", out.String(), stderr.String())
 				}
 				out.Reset()
-				r.sync()
-				if out.Len() != 0 || stderr.Len() != 0 {
-					t.Fatal("up-to-date sync was not silent")
+				if err := r.action("sync"); err != nil || !strings.Contains(out.String(), "up to date") || stderr.Len() != 0 {
+					t.Fatalf("up-to-date result missing: %s %s %v", out.String(), stderr.String(), err)
 				}
-			} else if after != before || !strings.Contains(stderr.String(), tc.warning) {
+			} else if after != before {
 				t.Fatalf("unsafe or unexpected outcome: %s; %s; %s", before, after, stderr.String())
 			}
 			if tc.collision != "" {
@@ -295,5 +312,50 @@ func TestLockedInputs(t *testing.T) {
 	}
 	if err := printInputs(&out, []byte(`{}`)); err == nil {
 		t.Fatal("missing lock root accepted")
+	}
+}
+
+func TestBuildDiffSkipUnverifiableSync(t *testing.T) {
+	local, _ := syncFixture(t)
+	gitFixture(t, local, "branch", "--unset-upstream")
+	for _, action := range []string{"build", "diff"} {
+		var out, stderr bytes.Buffer
+		called := false
+		r := systemRunner{root: local, env: os.Environ(), out: &out, stderr: &stderr,
+			rebuild: func(root, mode string, env []string, in io.Reader, out, stderr io.Writer) error {
+				called = true
+				return nil
+			}}
+		if err := r.action(action); err != nil || !called || !strings.Contains(stderr.String(), "evaluating the local tree") {
+			t.Fatalf("%s did not continue after a skipped sync: %v, %t, %s", action, err, called, stderr.String())
+		}
+	}
+}
+
+func TestCommandParity(t *testing.T) {
+	var help bytes.Buffer
+	usage(&help)
+	for _, section := range sections {
+		for _, item := range section.entries {
+			for _, args := range [][]string{{item.action}, {"--action", item.action}} {
+				if _, err := parseCommand(args, io.Discard); err != nil {
+					t.Fatalf("listed menu action %q is not dispatchable: %v", args, err)
+				}
+			}
+			if !strings.Contains(help.String(), item.action) {
+				t.Errorf("help omits menu command %s", item.action)
+			}
+		}
+	}
+	for _, name := range []string{"fmt", "lint", "eval", "eval-nixos", "backup", "shell"} {
+		if _, err := parseCommand([]string{name}, io.Discard); err != nil || !isSystemAction(name) {
+			t.Fatalf("CLI-only command missing dispatcher: %s (%v)", name, err)
+		}
+		if _, err := parseCommand([]string{"--action", name}, io.Discard); err == nil {
+			t.Errorf("CLI-only command accepted in menu: %s", name)
+		}
+		if !strings.Contains(help.String(), name) {
+			t.Errorf("help omits CLI-only command %s", name)
+		}
 	}
 }
