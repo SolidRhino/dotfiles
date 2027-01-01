@@ -9,5 +9,4 @@
 
   targets.genericLinux.enable = true;
 
-  imports = [ ./default.nix ];
 }

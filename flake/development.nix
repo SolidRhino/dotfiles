@@ -17,6 +17,10 @@
       # full native generation, so editor regressions fail early.
       checks = {
         nixvim = inputs'.nixvim.packages.default;
+        public-home-module = import ../tests/public-home-module.nix {
+          inherit pkgs;
+          inherit (inputs) self home-manager;
+        };
         ssh-git-portability = import ../tests/ssh-git-portability.nix {
           inherit pkgs;
           inherit (inputs) home-manager;
