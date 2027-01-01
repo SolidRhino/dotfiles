@@ -252,7 +252,7 @@ func (s snapshot) brewCleanup(approved brewPlan) error {
 		return nil
 	}
 	stop := func(err error) error {
-		return fmt.Errorf("System activation completed; Homebrew cleanup not performed. Run just diff and just switch again: %w", err)
+		return fmt.Errorf("Homebrew cleanup not performed: %w", err)
 	}
 	ctx, err := s.brewContext()
 	if err != nil {
