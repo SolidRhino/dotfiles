@@ -146,8 +146,13 @@ mkdir -p "$HOME/.omp/agent"
 install -m 600 "$omp_config" "$HOME/.omp/agent/config.yml"
 # Drop interactive agent environment variables so local smoke always reads
 # the generated YAML copied into its temporary home.
-test "$(env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
-  XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" PATH="$PATH" TERM="$TERM" \
-  "$bin/omp" config get symbolPreset | tr -d '"')" = nerd
+omp_config_get() {
+  env -i HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_DATA_HOME="$XDG_DATA_HOME" \
+    XDG_STATE_HOME="$XDG_STATE_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" PATH="$PATH" TERM="$TERM" \
+    "$bin/omp" config get "$1" | tr -d '"'
+}
+test "$(omp_config_get symbolPreset)" = nerd
+test "$(omp_config_get dev.autoqa)" = false
+test "$(omp_config_get dev.autoqaConsent)" = denied
 echo "OMP config parser OK"
 python3 tests/smoke-mcp-nixos.py "$generation/home-path"

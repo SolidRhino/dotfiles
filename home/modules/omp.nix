@@ -154,7 +154,11 @@
         "slow"
       ];
 
-      dev.autoqaConsent = "granted";
+      # Keep automatic tool-issue reporting and its consent disabled.
+      dev = {
+        autoqa = false;
+        autoqaConsent = "denied";
+      };
     };
   };
 }
