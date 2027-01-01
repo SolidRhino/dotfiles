@@ -5,11 +5,9 @@ on:
   # Stagger independent update groups; keep one lockfile and only run the
   # native validation matrix when the selected group's lock actually changes.
   schedule:
-    - cron: "17 0 * * *" # foundation
-    - cron: "17 3 * * *" # Firefox ESR + Betterfox
-    - cron: "17 6 * * *" # Homebrew + VS Code
-    - cron: "17 12 * * *" # OMP
-    - cron: "17 18 * * *" # Claude Code
+    - cron: "17 0,12 * * *" # foundation, twice daily
+    - cron: "17 3,15 * * *" # Firefox ESR + Betterfox
+    - cron: "17 6,18 * * *" # Homebrew, VS Code, OMP/MCP-NixOS, Claude Code
   workflow_dispatch:
     inputs:
       group:
@@ -20,9 +18,7 @@ on:
         options:
           - foundation
           - firefox
-          - brew
-          - omp
-          - claude
+          - apps
           - all
 
 permissions:
@@ -32,11 +28,9 @@ permissions:
 env:
   UPDATE_GROUP: >-
     ${{ github.event_name == 'workflow_dispatch' && inputs.group
-      || github.event.schedule == '17 0 * * *' && 'foundation'
-      || github.event.schedule == '17 3 * * *' && 'firefox'
-      || github.event.schedule == '17 6 * * *' && 'brew'
-      || github.event.schedule == '17 12 * * *' && 'omp'
-      || github.event.schedule == '17 18 * * *' && 'claude'
+      || github.event.schedule == '17 0,12 * * *' && 'foundation'
+      || github.event.schedule == '17 3,15 * * *' && 'firefox'
+      || github.event.schedule == '17 6,18 * * *' && 'apps'
       || 'invalid' }}
 
 # Every group writes the same lockfile, so never publish groups concurrently.
@@ -251,7 +245,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$UPDATE_GROUP" in
-            foundation|firefox|brew|omp|claude|all) ;;
+            foundation|firefox|apps|all) ;;
             *) echo "::error::Unknown update group: $UPDATE_GROUP"; exit 1 ;;
           esac
           label="flake-lock-$UPDATE_GROUP"
@@ -260,6 +254,9 @@ jobs:
             # Scope each group to its own issue. Ungrouped legacy combined
             # failures (including #10) are only resolved by a full all run.
             # An all failure can reuse a legacy issue, not other groups' issues.
+            # A successful apps run covers the retired Brew/OMP/Claude groups.
+            # On apps failure, keep those historical issues open and record
+            # the new run only on the canonical apps issue for safe retries.
             gh api "repos/$GITHUB_REPOSITORY/issues?labels=flake-lock&state=open&per_page=100" --paginate |
               jq -r --arg group "$UPDATE_GROUP" --arg label "$label" --arg scope "$1" '
                 .[] | select(.pull_request == null) |
@@ -267,10 +264,13 @@ jobs:
                 (.title == "flake.lock update did not publish" and
                   ($labels | all(startswith("flake-lock-") | not))) as $legacy |
                 (any($labels[]; IN("flake-lock-foundation", "flake-lock-firefox",
-                    "flake-lock-brew", "flake-lock-omp", "flake-lock-claude", "flake-lock-all"))) as $known |
+                    "flake-lock-apps", "flake-lock-brew", "flake-lock-omp", "flake-lock-claude", "flake-lock-all"))) as $known |
+                (any($labels[]; IN("flake-lock-brew", "flake-lock-omp", "flake-lock-claude")) and
+                  ($labels | all(IN("flake-lock-foundation", "flake-lock-firefox", "flake-lock-all") | not))) as $retired_apps |
                 select(
                   ($group == "all" and $scope == "resolved" and ($legacy or $known)) or
                   ($group == "all" and $legacy) or
+                  ($group == "apps" and $scope == "resolved" and $retired_apps) or
                   ($labels | index($label) != null)
                 ) | .number' | sort -n
           }
