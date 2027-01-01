@@ -68,7 +68,7 @@ esac
   ([.ExtensionSettings | to_entries[] | select(.value.default_area == "menupanel") | .key] | sort) ==
     (["ATBC@EasonWong", "sponsorBlocker@ajay.app", "gdpr@cavi.au.dk",
       "deArrow@ajay.app", "browser-companion@refine.sh",
-      "{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}", "{d7742d87-e61d-4b78-b8a1-b469842139fa}",
+      "{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}",
       "jid1-tfBgelm3d4bLkQ@jetpack"] | sort)
 ' >/dev/null
 # Catch incompatible CustomizableUI state schema updates before applying a layout.
@@ -102,7 +102,6 @@ browser-companion@refine.sh refine-grammar-checker
 {116f2aed-395e-42cd-8bf1-1b221519911d} free-game-claime-steam-epic
 nl-NL@dictionaries.addons.mozilla.org woordenboek-nederlands
 {a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad} refined-github-
-{d7742d87-e61d-4b78-b8a1-b469842139fa} vimium-ff
 jid1-tfBgelm3d4bLkQ@jetpack copy-as-markdown
 EXTENSIONS
 # Validate every declared AMO XPI and its actual release hash, identity,

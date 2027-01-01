@@ -110,8 +110,7 @@ const done = arguments[arguments.length - 1];
     return Services.prefs.prefIsLocked(name) && Services.prefs.getBoolPref(name) === value;
   });
   const pinnedAddons = await Promise.all(pinIds.map(id => AddonManager.getAddonByID(id)));
-  const workflowAddonIds = ["{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}",
-    "{d7742d87-e61d-4b78-b8a1-b469842139fa}", "jid1-tfBgelm3d4bLkQ@jetpack"];
+  const workflowAddonIds = ["{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}", "jid1-tfBgelm3d4bLkQ@jetpack"];
   const workflowAddons = await Promise.all(workflowAddonIds.map(id => AddonManager.getAddonByID(id)));
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   const accountButton = win?.document.getElementById("fxa-toolbar-menu-button");
