@@ -5,11 +5,22 @@ import json
 import re
 import subprocess
 
-GROUPS = ("foundation", "firefox", "brew", "omp", "claude")
+GROUPS = ("foundation", "firefox", "apps")
 SCHEDULES = dict(zip(
-    ("17 0 * * *", "17 3 * * *", "17 6 * * *", "17 12 * * *", "17 18 * * *"),
+    ("17 0,12 * * *", "17 3,15 * * *", "17 6,18 * * *"),
     GROUPS,
 ))
+RETIRED_GROUPS = ("brew", "omp", "claude")
+# Older runs remain relevant when deciding whether a new retry is safe, but
+# retired-group reports never authorize dispatch of the broader apps group.
+HISTORICAL_GROUPS = {
+    "17 0 * * *": "foundation",
+    "17 3 * * *": "firefox",
+    "17 6 * * *": "apps",
+    "17 12 * * *": "apps",
+    "17 18 * * *": "apps",
+    **dict.fromkeys(RETIRED_GROUPS, "apps"),
+}
 WORKFLOW = "update-flake-lock.yml"
 BOT = "github-actions[bot]"
 # Accept only the known acquisition annotation, not a substring that could
@@ -42,13 +53,14 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def run_group(run):
+def run_group(run, *, historical=True):
     """Unambiguously identify new runs, including scheduled runs and full updates."""
     title = run.get("display_title", "")
     if not title.startswith("update-flake-lock: "):
         return None
     title = title.removeprefix("update-flake-lock: ")
-    return SCHEDULES.get(title, title if title in (*GROUPS, "all") else None)
+    current = SCHEDULES.get(title, title if title in (*GROUPS, "all") else None)
+    return current or (HISTORICAL_GROUPS.get(title) if historical else None)
 
 
 def issue_group(issue):
@@ -57,7 +69,8 @@ def issue_group(issue):
         return None
     labels = {label["name"] for label in issue["labels"]}
     groups = [group for group in GROUPS if f"flake-lock-{group}" in labels]
-    if "flake-lock" in labels and len(groups) == 1 and "flake-lock-all" not in labels:
+    if ("flake-lock" in labels and len(groups) == 1 and "flake-lock-all" not in labels
+            and not any(f"flake-lock-{retired}" in labels for retired in RETIRED_GROUPS)):
         return groups[0]
     return None
 
@@ -87,7 +100,8 @@ def eligible_run(runs, run_id, group, now, repo, main):
             or run.get("path") != f".github/workflows/{WORKFLOW}"
             or run.get("event") not in ("schedule", "workflow_dispatch")
             or run.get("conclusion") != "failure"
-            or (run_group(run) != group and run.get("display_title") != "update-flake-lock")
+            or (run_group(run, historical=False) != group
+                and not (group != "apps" and run.get("display_title") == "update-flake-lock"))
             or not WAIT <= now - timestamp(run["updated_at"]) <= RETRY_WINDOW):
         return None
     # Older workflows lacked a run-name. Their trusted report identifies the

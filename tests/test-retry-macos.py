@@ -3,7 +3,9 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import json
 import os
+import re
 import tempfile
 from textwrap import dedent
 from pathlib import Path
@@ -28,7 +30,7 @@ def stamp(time):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def run(run_id=13, group="claude", age=61):
+def run(run_id=13, group="apps", age=61):
     return {
         "id": run_id,
         "run_number": run_id,
@@ -57,7 +59,7 @@ def report(group, run_id, author=retry_macos.BOT, age=61):
     }
 
 
-def issue(group="claude", run_id=13, number=4):
+def issue(group="apps", run_id=13, number=4):
     return {
         **report(group, run_id),
         "number": number,
@@ -152,24 +154,103 @@ class API:
 
 class RetryPolicy(unittest.TestCase):
     def test_schedule_mapping_matches_workflow(self):
+        self.assertEqual(retry_macos.GROUPS, ("foundation", "firefox", "apps"))
+        self.assertEqual(retry_macos.SCHEDULES, {
+            "17 0,12 * * *": "foundation",
+            "17 3,15 * * *": "firefox",
+            "17 6,18 * * *": "apps",
+        })
         updater = (ROOT / ".github/workflows/update-flake-lock.yml").read_text()
+        self.assertEqual(re.findall(r'^    - cron: "([^"]+)"', updater, flags=re.MULTILINE),
+                         list(retry_macos.SCHEDULES))
+        options = updater.split("        options:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(re.findall(r"^          - (\w+)$", options, flags=re.MULTILINE),
+                         [*retry_macos.GROUPS, "all"])
         for cron, group in retry_macos.SCHEDULES.items():
             self.assertIn(f'- cron: "{cron}"', updater)
             self.assertIn(f"github.event.schedule == '{cron}' && '{group}'", updater)
             candidate = run(group=cron)
             self.assertEqual(retry_macos.run_group(candidate), group)
 
+    def test_retired_run_history_maps_to_apps_but_not_legacy_issues(self):
+        for old_run in ("brew", "omp", "claude", "17 6 * * *", "17 12 * * *", "17 18 * * *"):
+            with self.subTest(old_run=old_run):
+                self.assertEqual(retry_macos.run_group(run(group=old_run)), "apps")
+        self.assertEqual(retry_macos.run_group(run(group="17 0 * * *")), "foundation")
+        self.assertEqual(retry_macos.run_group(run(group="17 3 * * *")), "firefox")
+        for retired in ("brew", "omp", "claude"):
+            fake = API()
+            fake.issues = [issue(retired)]
+            fake.runs = [run(group=retired)]
+            self.assertIsNone(fake.execute())
+            self.assertEqual(fake.dispatched, [])
+            # A mixed current/retired label is ambiguous, not a valid new report.
+            fake = API()
+            fake.issues[0]["labels"].append({"name": f"flake-lock-{retired}"})
+            self.assertIsNone(fake.execute())
+
+    def test_apps_report_never_dispatches_from_a_retired_or_unnamed_candidate(self):
+        for old_title in ("brew", "omp", "claude", "17 12 * * *", "17 6 * * *", "17 18 * * *"):
+            fake = API()
+            fake.runs = [run(group=old_title)]
+            self.assertIsNone(fake.execute())
+        fake = API()
+        fake.runs[0]["display_title"] = "update-flake-lock"
+        self.assertIsNone(fake.execute())
+
+    def test_retired_dispatches_count_against_apps_cap_and_supersession(self):
+        fake = API()
+        fake.runs.extend([run(12, "omp", age=120), run(11, "brew", age=180)])
+        self.assertIsNone(fake.execute())
+        fake = API()
+        fake.runs.insert(0, {**run(14, "claude"), "conclusion": "success"})
+        self.assertIsNone(fake.execute())
+
+    def test_reporter_resolves_retired_apps_issues_only_after_success(self):
+        workflow = (ROOT / ".github/workflows/update-flake-lock.yml").read_text()
+        script = "open_issues() {\n" + dedent(workflow.split("          open_issues() {\n", 1)[1].split(
+            "          }\n", 1)[0]) + "\n}\n"
+        fixtures = [issue("apps", number=80), issue("brew", number=79),
+                    issue("omp", number=81), issue("claude", number=82),
+                    issue("foundation", number=83), issue("firefox", number=84),
+                    issue("all", number=85)]
+        legacy = issue("all", number=10)
+        legacy["title"] = "flake.lock update did not publish"
+        legacy["labels"] = [{"name": "flake-lock"}]
+        fixtures.append(legacy)
+        mixed = issue("brew", number=86)
+        mixed["labels"].append({"name": "flake-lock-foundation"})
+        fixtures.append(mixed)
+        pr = issue("brew", number=87)
+        pr["pull_request"] = {}
+        fixtures.append(pr)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "issues.json"
+            path.write_text(json.dumps(fixtures))
+            def selected(group, scope):
+                env = {**os.environ, "UPDATE_GROUP": group, "GITHUB_REPOSITORY": REPO,
+                       "FIXTURE": str(path), "SCOPE": scope}
+                result = subprocess.run(["bash", "-c", 'set -euo pipefail\n'
+                    'gh() { cat "$FIXTURE"; }\nlabel="flake-lock-$UPDATE_GROUP"\n' + script +
+                    'open_issues "$SCOPE"'], env=env, capture_output=True, text=True, check=True)
+                return [int(number) for number in result.stdout.splitlines()]
+            self.assertEqual(selected("apps", "resolved"), [79, 80, 81, 82])
+            self.assertEqual(selected("apps", "failed"), [80])
+            self.assertEqual(selected("firefox", "resolved"), [84])
+            self.assertEqual(selected("all", "resolved"), [10, 79, 80, 81, 82, 83, 84, 85, 86])
+            self.assertEqual(selected("all", "failed"), [10, 85])
+
     def test_positive_capacity_and_current_main_dispatch(self):
         fake = API()
-        self.assertEqual(fake.execute(), "claude")
-        self.assertEqual(fake.dispatched, ["claude"])
+        self.assertEqual(fake.execute(), "apps")
+        self.assertEqual(fake.dispatched, ["apps"])
         self.assertEqual(fake.reads, 2)
 
     def test_false_green_missing_exact_mac_attestation_can_retry(self):
         fake = API()
         false_green(fake)
-        self.assertEqual(fake.execute(), "claude")
-        self.assertEqual(fake.dispatched, ["claude"])
+        self.assertEqual(fake.execute(), "apps")
+        self.assertEqual(fake.dispatched, ["apps"])
 
     def test_false_green_requires_exact_annotation_and_skipped_writer(self):
         for messages, changes in (
@@ -224,13 +305,13 @@ class RetryPolicy(unittest.TestCase):
 
     def test_dispatch_cap_is_per_group_and_counts_creation_time(self):
         fake = API()
-        fake.runs.extend([run(12, "omp", age=120), run(11, age=1450)])
-        self.assertEqual(fake.execute(), "claude")
+        fake.runs.extend([run(12, "firefox", age=120), run(11, age=1450)])
+        self.assertEqual(fake.execute(), "apps")
         fake = API()
         old = run(11, age=120)
         old["created_at"] = stamp(NOW - timedelta(hours=25))
         fake.runs.extend([run(12, age=100), old])
-        self.assertEqual(fake.execute(), "claude")
+        self.assertEqual(fake.execute(), "apps")
 
     def test_incomplete_dispatch_history_blocks_retry(self):
         fake = API()
@@ -283,8 +364,10 @@ class RetryPolicy(unittest.TestCase):
 
     def test_legacy_run_identified_by_bot_report(self):
         fake = API()
+        fake.issues = [issue("firefox")]
+        fake.runs = [run(group="firefox")]
         fake.runs[0]["display_title"] = "update-flake-lock"
-        self.assertEqual(fake.execute(), "claude")
+        self.assertEqual(fake.execute(), "firefox")
 
     def test_fresh_group_only_when_issue_unresolved(self):
         fake = API()
@@ -302,16 +385,16 @@ class RetryPolicy(unittest.TestCase):
     def test_latest_trusted_report_controls_group(self):
         fake = API()
         fake.comments[4] = [
-            report("claude", 12, age=60),
-            report("claude", 13, age=59),
-            report("claude", 14, author="other-user", age=58),
+            report("apps", 12, age=60),
+            report("apps", 13, age=59),
+            report("apps", 14, author="other-user", age=58),
         ]
-        self.assertEqual(fake.execute(), "claude")
-        self.assertEqual(fake.dispatched, ["claude"])
+        self.assertEqual(fake.execute(), "apps")
+        self.assertEqual(fake.dispatched, ["apps"])
 
     def test_most_recent_bot_resolution_blocks_stale_report(self):
         fake = API()
-        fake.comments[4] = [{**report("claude", 13, age=2), "body": "Resolved (claude): success"}]
+        fake.comments[4] = [{**report("apps", 13, age=2), "body": "Resolved (apps): success"}]
         self.assertIsNone(fake.execute())
 
     def test_wait_at_least_one_hour(self):
@@ -319,10 +402,10 @@ class RetryPolicy(unittest.TestCase):
             with self.subTest(age=age):
                 fake = API()
                 fake.runs[0] = run(age=age)
-                self.assertEqual(fake.execute(), "claude" if age == 60 else None)
+                self.assertEqual(fake.execute(), "apps" if age == 60 else None)
 
     def test_newer_runs_never_retry_same_group_or_ambiguous_group(self):
-        for title in ("update-flake-lock: claude", "update-flake-lock: all", "update-flake-lock"):
+        for title in ("update-flake-lock: apps", "update-flake-lock: all", "update-flake-lock"):
             with self.subTest(title=title):
                 fake = API()
                 fake.runs.insert(0, {**run(14), "display_title": title, "conclusion": "success"})
@@ -331,18 +414,18 @@ class RetryPolicy(unittest.TestCase):
 
     def test_known_unrelated_run_does_not_block_completed_group(self):
         fake = API()
-        fake.runs.insert(0, {**run(14, "omp"), "conclusion": "success"})
-        self.assertEqual(fake.execute(), "claude")
+        fake.runs.insert(0, {**run(14, "firefox"), "conclusion": "success"})
+        self.assertEqual(fake.execute(), "apps")
 
     def test_any_active_run_blocks_dispatch_including_test_branch(self):
         for status in ("queued", "in_progress", "pending", "requested", "waiting"):
             with self.subTest(status=status):
                 fake = API()
-                fake.runs.insert(0, {**run(14, "omp"), "status": status, "head_branch": "test"})
+                fake.runs.insert(0, {**run(14, "firefox"), "status": status, "head_branch": "test"})
                 self.assertIsNone(fake.execute())
 
     def test_recheck_blocks_race_and_changed_attempt(self):
-        for newer in ({**run(14, "omp"), "status": "queued"}, {**run(), "run_attempt": 2}):
+        for newer in ({**run(14, "firefox"), "status": "queued"}, {**run(), "run_attempt": 2}):
             with self.subTest(newer=newer):
                 fake = API()
                 fake.fresh_runs = [newer, *fake.runs]
@@ -357,7 +440,7 @@ class RetryPolicy(unittest.TestCase):
     def test_capacity_message_with_terminal_period(self):
         fake = API()
         fake.annotations = [CAPACITY + "."]
-        self.assertEqual(fake.execute(), "claude")
+        self.assertEqual(fake.execute(), "apps")
 
     def test_runner_and_positive_annotation_required(self):
         for messages, changes in (
@@ -400,10 +483,10 @@ class RetryPolicy(unittest.TestCase):
 
     def test_one_oldest_group_at_a_time(self):
         fake = API()
-        fake.runs.append(run(12, "omp", age=120))
-        fake.issues.append(issue("omp", run_id=12, number=33))
-        self.assertEqual(fake.execute(), "omp")
-        self.assertEqual(fake.dispatched, ["omp"])
+        fake.runs.append(run(12, "firefox", age=120))
+        fake.issues.append(issue("firefox", run_id=12, number=33))
+        self.assertEqual(fake.execute(), "firefox")
+        self.assertEqual(fake.dispatched, ["firefox"])
 
     def test_annotation_api_failure_never_dispatches(self):
         fake = API()

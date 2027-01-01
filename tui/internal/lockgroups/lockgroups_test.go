@@ -69,15 +69,13 @@ func TestSelectionOrderAndCoverage(t *testing.T) {
 	l := parse(t, fixture())
 	want := map[string][]string{
 		"foundation": {"nixpkgs", "flake-parts", "git-hooks", "home-manager", "nix-darwin", "nixvim"},
-		"brew": {"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
+		"firefox":    {"firefox-darwin", "betterfox"},
+		"apps": {"nix-homebrew", "brew-tap-core", "brew-tap-cask", "brew-tap-pvetui",
 			"brew-tap-snip", "brew-tap-fuse-t", "brew-tap-rar", "brew-tap-setapp",
-			"brew-tap-flux-markdown", "nix4vscode"},
-		"firefox": {"firefox-darwin", "betterfox"},
-		"omp":     {"omp-nix", "mcp-nixos"},
-		"claude":  {"claude-code-nix"},
+			"brew-tap-flux-markdown", "nix4vscode", "omp-nix", "mcp-nixos", "claude-code-nix"},
 	}
 	var all []string
-	for _, group := range []string{"foundation", "brew", "firefox", "omp", "claude"} {
+	for _, group := range []string{"foundation", "firefox", "apps"} {
 		all = append(all, want[group]...)
 	}
 	want["all"] = all
@@ -87,8 +85,10 @@ func TestSelectionOrderAndCoverage(t *testing.T) {
 			t.Fatalf("%s: selected=%v error=%v want=%v", name, got, err, expected)
 		}
 	}
-	_, err := selected("unknown", l)
-	wantErr(t, err, "unknown update group")
+	for _, retired := range []string{"unknown", "brew", "omp", "claude"} {
+		_, err := selected(retired, l)
+		wantErr(t, err, "unknown update group")
+	}
 }
 
 func TestFutureAndMissingRootRequireExplicitGroup(t *testing.T) {
@@ -111,7 +111,7 @@ func TestSelectedChangeAndFollowers(t *testing.T) {
 			t.Fatalf("%s: %v", group, err)
 		}
 	}
-	wantErr(t, verify("omp", parse(t, before), parse(t, after)), "Unselected input changed: nixpkgs")
+	wantErr(t, verify("apps", parse(t, before), parse(t, after)), "Unselected input changed: nixpkgs")
 }
 
 func TestFlakePartsFoundationOnly(t *testing.T) {
@@ -132,15 +132,15 @@ func TestFlakePartsFoundationOnly(t *testing.T) {
 func TestTransitiveDriftAndNodeRename(t *testing.T) {
 	before, after := fixture(), fixture()
 	pinned(after, "child")["rev"] = "new-child"
-	wantErr(t, verify("brew", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
-	if err := verify("omp", parse(t, before), parse(t, after)); err != nil {
+	wantErr(t, verify("firefox", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
+	if err := verify("apps", parse(t, before), parse(t, after)); err != nil {
 		t.Fatal(err)
 	}
 	after = fixture()
 	nodes(after)["renamed"] = nodes(after)["child"]
 	delete(nodes(after), "child")
 	inputs(after, "omp-nix")["direct"] = "renamed"
-	if err := verify("claude", parse(t, before), parse(t, after)); err != nil {
+	if err := verify("firefox", parse(t, before), parse(t, after)); err != nil {
 		t.Fatal(err)
 	}
 	// The root and direct node IDs are also insignificant.
@@ -150,8 +150,26 @@ func TestTransitiveDriftAndNodeRename(t *testing.T) {
 	nodes(after)["new-omp-id"] = nodes(after)["omp-nix"]
 	delete(nodes(after), "omp-nix")
 	inputs(after, "another-root")["omp-nix"] = "new-omp-id"
-	if err := verify("claude", parse(t, before), parse(t, after)); err != nil {
+	if err := verify("firefox", parse(t, before), parse(t, after)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCombinedAppsIsolation(t *testing.T) {
+	before, after := fixture(), fixture()
+	for _, name := range []string{"brew-tap-core", "nix4vscode", "omp-nix", "mcp-nixos", "claude-code-nix"} {
+		pinned(after, name)["rev"] = "new"
+	}
+	if err := verify("apps", parse(t, before), parse(t, after)); err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []string{"foundation", "firefox"} {
+		wantErr(t, verify(group, parse(t, before), parse(t, after)), "Unselected input changed:")
+	}
+	for _, name := range []string{"nixpkgs", "betterfox"} {
+		drift := fixture()
+		pinned(drift, name)["rev"] = "new"
+		wantErr(t, verify("apps", parse(t, before), parse(t, drift)), "Unselected input changed: "+name)
 	}
 }
 
@@ -162,7 +180,7 @@ func TestFirefoxPairIsolation(t *testing.T) {
 	if err := verify("firefox", parse(t, fixture()), parse(t, after)); err != nil {
 		t.Fatal(err)
 	}
-	for _, group := range []string{"brew", "foundation"} {
+	for _, group := range []string{"apps", "foundation"} {
 		wantErr(t, verify(group, parse(t, fixture()), parse(t, after)), "Unselected input changed: betterfox")
 	}
 	pinned(after, "brew-tap-core")["rev"] = "new"
@@ -180,26 +198,26 @@ func TestFollowsIsAPathNotAnExpandedNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs(after, "omp-nix")["nixpkgs"] = []string{}
-	wantErr(t, verify("claude", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
+	wantErr(t, verify("firefox", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
 	inputs(before, "omp-nix")["nixpkgs"] = []string{}
-	if err := verify("claude", parse(t, before), parse(t, after)); err != nil {
+	if err := verify("firefox", parse(t, before), parse(t, after)); err != nil {
 		t.Fatal(err)
 	}
 	inputs(after, "omp-nix")["nixpkgs"] = "nixpkgs"
-	wantErr(t, verify("claude", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
+	wantErr(t, verify("firefox", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
 }
 
 func TestMetadataAndNumberPrecision(t *testing.T) {
 	before, after := fixture(), fixture()
 	pinned(before, "child")["lastModified"] = json.Number("9007199254740992")
 	pinned(after, "child")["lastModified"] = json.Number("9007199254740993")
-	wantErr(t, verify("brew", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
+	wantErr(t, verify("firefox", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
 	pinned(after, "child")["lastModified"] = json.Number("9007199254740992")
-	if err := verify("brew", parse(t, before), parse(t, after)); err != nil {
+	if err := verify("firefox", parse(t, before), parse(t, after)); err != nil {
 		t.Fatal(err)
 	}
 	nodes(after)["child"].(object)["flake"] = false
-	wantErr(t, verify("brew", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
+	wantErr(t, verify("firefox", parse(t, before), parse(t, after)), "Unselected input changed: omp-nix")
 }
 
 func TestInvalidJSONAndGraphFailClosed(t *testing.T) {
@@ -268,14 +286,14 @@ func TestRunCLI(t *testing.T) {
 		t.Fatalf("inputs output %q, error %v", out.String(), err)
 	}
 	out.Reset()
-	if err := run("verify", "omp", before, after); err != nil || out.Len() != 0 {
+	if err := run("verify", "apps", before, after); err != nil || out.Len() != 0 {
 		t.Fatalf("verify output %q, error %v", out.String(), err)
 	}
-	wantErr(t, run("verify", "brew", before, after), "Flake update group: Unselected input changed: omp-nix")
+	wantErr(t, run("verify", "firefox", before, after), "Flake update group: Unselected input changed: omp-nix")
 	if out.Len() != 0 {
 		t.Fatal("verify unexpectedly produced stdout")
 	}
-	for _, args := range [][]string{{}, {"inputs", "omp", before, after}, {"verify", "omp", before}, {"unknown", "omp", before}, {"inputs", "omp", dir}} {
+	for _, args := range [][]string{{}, {"inputs", "apps", before, after}, {"verify", "apps", before}, {"unknown", "apps", before}, {"inputs", "apps", dir}} {
 		if err := run(args...); err == nil {
 			t.Fatalf("invalid CLI args %v accepted", args)
 		}
