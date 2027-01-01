@@ -134,6 +134,11 @@ in
       "grip"
       "tree-sitter-cli"
       "maximlevey/tap/setapp-cli"
+      # Native macOS build frontends expect these tools in the Brew prefix.
+      "uv"
+      "xcodegen"
+      "zstd"
+      "glslang"
     ];
 
     # Include auto-updating casks when resolving newer pinned versions.

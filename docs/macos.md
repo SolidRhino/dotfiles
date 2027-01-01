@@ -5,12 +5,14 @@
 | Apps | Declaration |
 | --- | --- |
 | Homebrew casks | `homebrew.casks` in local JSON |
+| Homebrew formulae | [`modules/darwin/homebrew.nix`](../modules/darwin/homebrew.nix) |
 | Mac App Store | `homebrew.masApps` in local JSON |
 | Setapp | `homebrew.setappApps` in local JSON |
 | VS Code extensions and settings | [`home/modules/vscode.nix`](../home/modules/vscode.nix) |
 | Homebrew taps | [`flake.nix`](../flake.nix), `flake.lock` and [`tui/internal/lockgroups/`](../tui/internal/lockgroups/) |
 
 - Homebrew taps are immutable and pinned (`mutableTaps = false`). A clean existing Apple Silicon installation can be adopted; the old mutable tap directory is retained in a backup. No Intel prefix is installed. Third-party packages use package-level trust.
+- Native macOS build tools (`uv`, `xcodegen`, `zstd`, `glslang`) are declared in Homebrew for applications that expect the Brew prefix.
 - Setapp requires a signed-in account. The [Setapp CLI](https://github.com/maximlevey/setapp-cli) installs missing apps before removing undeclared ones; an empty declared list means remove all. No standalone apps are replaced.
 - The official VS Code app uses [nix4vscode](https://github.com/nix-community/nix4vscode) to pin stable extensions for its default local profile. Settings and extension data remain writable. Before modifying extensions, the manager verifies that the installed editor matches the exact pinned version. Preview can still use the existing editor before Homebrew upgrades it. The manager verifies the installed application’s stable product metadata and only reconciles the standard local profile (`~/.vscode/extensions`); plan, apply and doctor refuse portable installations (`code-portable-data` beside the app) and profile overrides (`VSCODE_PORTABLE`, `VSCODE_EXTENSIONS`, `VSCODE_APPDATA`, `VSCODE_DEV`). Unset overrides or use the standard installation, then run `just diff` again. Close VS Code before switching if possible; disable extension sync to avoid drift.
 - Firefox ESR is managed by Home Manager, not Homebrew. Read the [Firefox configuration and migration guide](firefox.md) before switching.
