@@ -82,7 +82,7 @@
     # Stable MCP-NixOS release. Its scoped package factory upgrades FastMCP
     # only for this server, not other Python packages in the shared package set.
     mcp-nixos = {
-      url = "github:utensils/mcp-nixos/v3.2.2";
+      url = "github:utensils/mcp-nixos/v3.2.4";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "flake-parts";
     };
