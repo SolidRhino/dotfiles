@@ -26,6 +26,12 @@
           inherit (inputs) home-manager;
         };
       }
+      // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        public-nixos-module = import ../tests/public-nixos-module.nix {
+          inherit pkgs;
+          inherit (inputs) self nixpkgs omp-nix;
+        };
+      }
       // import ../nix/offline-checks.nix {
         inherit pkgs;
         manager = config.packages.dotfiles;
