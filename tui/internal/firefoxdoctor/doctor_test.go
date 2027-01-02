@@ -422,3 +422,20 @@ func TestRegistryCommentsAndStoredLocales(t *testing.T) {
 	f.write(filepath.Join(f.profile, "prefs.js"), "user_pref(\"intl.locale.requested\", \"nl,en-US\");\nuser_pref(\"layout.spellcheckDefault\", 1);\n")
 	mustContain(t, f.run(), "OK    Firefox managed default profile selected", "OK    Firefox requested locales matches stored preferences", "OK    Firefox spellcheck setting matches stored preferences")
 }
+
+func TestWorkflowAddonsNamedSavedStates(t *testing.T) {
+	f := newFixture(t)
+	for _, id := range []string{"{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}", "jid1-tfBgelm3d4bLkQ@jetpack"} {
+		f.expected["ExtensionSettings"].(map[string]any)[id] = map[string]any{"installation_mode": "normal_installed"}
+	}
+	f.writePolicy(plist.XMLFormat)
+	f.write(filepath.Join(f.profile, "extensions.json"), `{"addons":[
+		{"id":"{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}","active":true}]}`)
+	before := snapshot(t, f.home)
+	mustContain(t, f.run(),
+		"OK    Firefox Refined GitHub recorded active (last saved state)",
+		"WARN  Firefox Copy as Markdown not recorded in profile add-on cache")
+	if !reflect.DeepEqual(before, snapshot(t, f.home)) {
+		t.Fatal("diagnostics modified files")
+	}
+}

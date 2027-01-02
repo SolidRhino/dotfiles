@@ -262,6 +262,8 @@ in
             "deArrow@ajay.app" = "dearrow";
             "browser-companion@refine.sh" = "refine-grammar-checker";
             "{116f2aed-395e-42cd-8bf1-1b221519911d}" = "free-game-claime-steam-epic";
+            "{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}" = "refined-github-";
+            "jid1-tfBgelm3d4bLkQ@jetpack" = "copy-as-markdown";
           };
     };
     profiles.default = {

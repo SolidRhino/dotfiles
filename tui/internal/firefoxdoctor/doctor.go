@@ -31,6 +31,8 @@ var publicAddons = []struct{ id, label string }{
 	{"deArrow@ajay.app", "DeArrow"},
 	{"browser-companion@refine.sh", "Refine"},
 	{"{116f2aed-395e-42cd-8bf1-1b221519911d}", "Free Game Claimer"},
+	{"{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}", "Refined GitHub"},
+	{"jid1-tfBgelm3d4bLkQ@jetpack", "Copy as Markdown"},
 }
 
 const (

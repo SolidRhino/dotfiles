@@ -110,6 +110,8 @@ const done = arguments[arguments.length - 1];
     return Services.prefs.prefIsLocked(name) && Services.prefs.getBoolPref(name) === value;
   });
   const pinnedAddons = await Promise.all(pinIds.map(id => AddonManager.getAddonByID(id)));
+  const workflowAddonIds = ["{a4c4eda4-fb84-4a84-b4a1-f7c1cbf2a1ad}", "jid1-tfBgelm3d4bLkQ@jetpack"];
+  const workflowAddons = await Promise.all(workflowAddonIds.map(id => AddonManager.getAddonByID(id)));
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   const accountButton = win?.document.getElementById("fxa-toolbar-menu-button");
   return {
@@ -132,6 +134,7 @@ const done = arguments[arguments.length - 1];
     toolbarOrder: JSON.stringify(navbarExtensions) === JSON.stringify(pinWidgets),
     noFlexibleSpaces: !nav.some(id => id.startsWith("customizableui-special-spring")),
     pinnedAddonsActive: pinnedAddons.every(addon => !!addon?.isActive),
+    workflowAddonsActive: workflowAddons.every(addon => !!addon?.isActive),
     systemDnsLocked: Services.prefs.prefIsLocked("network.trr.mode") &&
       Services.prefs.getIntPref("network.trr.mode") === 5,
     aiControlsLocked: Services.prefs.prefIsLocked("browser.ai.control.default") &&
@@ -210,7 +213,8 @@ def run_browser(app, profile, port, log, expected):
                         and result["requested"][:2] == ["nl", "en-US"]
                         and result["langpack"] and result["accountHidden"]
                         and result["toolbarOrder"] and result["noFlexibleSpaces"]
-                        and result["pinnedAddonsActive"] and result["extensionAllowlist"]):
+                        and result["pinnedAddonsActive"] and result["workflowAddonsActive"]
+                        and result["extensionAllowlist"]):
                     client.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
                     require(proc.wait(timeout=20) == 0, "Firefox did not shut down cleanly")
                     return result
