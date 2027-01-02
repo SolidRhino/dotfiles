@@ -212,11 +212,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798779198,
-        "narHash": "sha256-bhkvzJn0KEWNI3+ScOwlFxKwAu6/I011Y4Hj8dhwBNY=",
+        "lastModified": 1798863856,
+        "narHash": "sha256-C40h3WW+7iDV5IE90Cq8Y6a+n440q10swZM3W2grB8I=",
         "owner": "bandithedoge",
         "repo": "nixpkgs-firefox-darwin",
-        "rev": "175b2526c7adab8939dfb9fb2647116ee174d54f",
+        "rev": "159a76213dc22cb499c76888e98810cadd2d228d",
         "type": "github"
       },
       "original": {
