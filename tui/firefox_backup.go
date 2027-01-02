@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SolidRhino/dotfiles/tui/internal/privatefile"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -159,12 +161,15 @@ func firefoxBackupRecipients(cipher []byte) ([]string, error) {
 }
 
 func firefoxBackupAction(root, action string, c console) error {
-	if action != "firefox-backup" && action != "firefox-restore" {
+	if action != "firefox-backup" && action != "firefox-restore" && action != "firefox-update" {
 		return errors.New("unknown Firefox backup action")
 	}
 	dest, e := firefoxBackupPath(root)
 	if e != nil {
 		return e
+	}
+	if action == "firefox-update" {
+		return updateFirefoxBackup(root, dest, c)
 	}
 	if action == "firefox-backup" {
 		b := addonBackup{Version: 1, Exports: map[string][]byte{}}
@@ -323,5 +328,86 @@ func firefoxBackupAction(root, action string, c console) error {
 		fmt.Fprintln(c.out, "For Refined GitHub, choose Export options → Import on the corresponding GitHub domain. The export may contain access tokens; keep it private.")
 	}
 	fmt.Fprintln(c.out, "No system activation performed.")
+	return nil
+}
+
+// Incremental updates retain the existing authenticated envelope entries and
+// recovery recipients. The destination is replaced only after a round-trip.
+func updateFirefoxBackup(root, dest string, c console) error {
+	old, err := os.ReadFile(dest)
+	if os.IsNotExist(err) {
+		return errors.New("create a full Firefox add-on backup first")
+	}
+	if err != nil {
+		return err
+	}
+	var b addonBackup
+	plain, err := decrypt(root, old)
+	if err != nil || json.Unmarshal(plain, &b) != nil || validateAddonBackup(b) != nil {
+		return errors.New("refusing to overwrite an invalid or inaccessible Firefox backup")
+	}
+	keys, err := firefoxBackupRecipients(old)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(c.out, "Select one export to replace; all other exports are retained:")
+	for i, x := range addonExports {
+		fmt.Fprintf(c.out, "  %d. %s\n", i+1, x.title)
+	}
+	choice, err := c.ask("Export number (Enter to cancel): ")
+	if err != nil {
+		return err
+	}
+	n, err := strconv.Atoi(choice)
+	if err != nil || n < 1 || n > len(addonExports) {
+		return errors.New("cancelled or invalid export selection")
+	}
+	selected := addonExports[n-1]
+	path, err := c.ask(selected.title + " file path (Enter to cancel): ")
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return errors.New("cancelled")
+	}
+	if strings.HasPrefix(path, "~/") {
+		home, e := os.UserHomeDir()
+		if e != nil {
+			return e
+		}
+		path = filepath.Join(home, path[2:])
+	}
+	fmt.Fprintln(c.out, "Existing public recovery recipients (retained):", strings.Join(keys, ", "))
+	if !c.confirm("Secure the selected export file if needed, replace only this encrypted entry, and retain these recovery recipients?") {
+		return errors.New("cancelled")
+	}
+	repo, err := os.Stat(root)
+	if err != nil {
+		return err
+	}
+	data, err := privatefile.ReadAndSecure(repo, path)
+	if err != nil {
+		return errors.New("export must be a stable regular owner-controlled file outside Git; shared-writable files, links and oversized files are refused")
+	}
+	b.Exports[selected.name] = data
+	if err = validateAddonBackup(b); err != nil {
+		return err
+	}
+	plain, err = json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	cipher, err := encrypt(root, plain, keys)
+	if err != nil {
+		return err
+	}
+	roundtrip, err := decrypt(root, cipher)
+	if err != nil || !bytes.Equal(plain, roundtrip) {
+		return errors.New("encryption round-trip failed; no backup written")
+	}
+	if err = atomicWrite(dest, cipher, old, true); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.out, "Encrypted Firefox add-on backup updated and verified. Other exports and recovery recipients retained. Original export remains owner-only; remove it after verification. Only personal/firefox/addons.json.enc should be committed; no push performed.")
 	return nil
 }

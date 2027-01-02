@@ -68,3 +68,57 @@ func TestCheckPathRejectsChangedEntryOrAncestor(t *testing.T) {
 		})
 	}
 }
+
+func TestReadAndSecureRejectsUnsafeFiles(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regular := filepath.Join(dir, "export.json")
+	if err := os.WriteFile(regular, []byte("fixture"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(root, "inside.json")
+	if err := os.WriteFile(inside, []byte("fixture"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	symlink := filepath.Join(dir, "symlink.json")
+	if err := os.Symlink(regular, symlink); err != nil {
+		t.Fatal(err)
+	}
+	hardlink := filepath.Join(dir, "hardlink.json")
+	if err := os.Link(regular, hardlink); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{inside, symlink, hardlink, regular} {
+		if _, err := ReadAndSecure(repo, path); err == nil {
+			t.Fatal("unsafe export accepted", path)
+		}
+	}
+	if st, err := os.Stat(regular); err != nil || st.Mode().Perm() != 0644 {
+		t.Fatal("unsafe file was modified", err)
+	}
+	if err := os.Remove(hardlink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(regular, 0666); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadAndSecure(repo, regular); err == nil {
+		t.Fatal("shared-writable export accepted")
+	}
+	if err := os.Chmod(regular, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadAndSecure(repo, regular); err != nil || string(got) != "fixture" {
+		t.Fatal("ordinary download rejected", err)
+	}
+	if st, err := os.Stat(regular); err != nil || st.Mode().Perm() != 0600 {
+		t.Fatal("export not secured", err)
+	}
+}

@@ -47,6 +47,7 @@ var sections = []section{
 		{"Verify encrypted backup", "Decrypt and validate privately, then compare with the local file", "verify", false},
 		{"Restore encrypted backup", "Validate before replacing the local file; no activation", "restore", true},
 		{"Back up Firefox add-on settings", "Encrypt browser add-on exports separately from identity", "firefox-backup", true},
+		{"Update Firefox add-on backup", "Replace one encrypted export and keep all other entries", "firefox-update", true},
 		{"Restore Firefox add-on settings", "Restore private exports for import in Firefox", "firefox-restore", true},
 	}},
 	{"System", "Build, preview, activate and diagnose your system.", systemCommand, []entry{
