@@ -1,0 +1,48 @@
+{
+  "adaptive-tab-bar-colour": {
+    "id": "ATBC@EasonWong",
+    "settings": {
+      "advanced:dynamic": true,
+      "advanced:minContrast_dark": 45,
+      "advanced:minContrast_light": 90
+    }
+  },
+  "consent-o-matic": {
+    "id": "gdpr@cavi.au.dk",
+    "settings": {
+      "consentValues": {
+        "A": false,
+        "B": false,
+        "D": false,
+        "E": false,
+        "F": false,
+        "X": false
+      }
+    }
+  },
+  "copy-as-markdown": {
+    "id": "jid1-tfBgelm3d4bLkQ@jetpack",
+    "settings": {
+      "selection.markdown.codeBlockStyle": "fenced",
+      "selection.markdown.headingStyle": "atx"
+    }
+  },
+  "dearrow": {
+    "id": "deArrow@ajay.app",
+    "settings": {
+      "replaceThumbnails": true,
+      "replaceTitles": true,
+      "shouldCleanEmojis": true,
+      "useCrowdsourcedTitles": true
+    }
+  },
+  "sponsorblock": {
+    "id": "sponsorBlocker@ajay.app",
+    "settings": {
+      "audioNotificationOnSkip": false,
+      "muteSegments": true,
+      "showTimeWithSkips": true,
+      "skipNoticeDuration": 4
+    }
+  }
+}
