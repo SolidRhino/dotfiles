@@ -134,10 +134,12 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :ExtensionSettings:langpack-nl@firefox
     .Add == [{"Name":"Startpage.com","URLTemplate":"https://www.startpage.com/sp/search?query={searchTerms}","Method":"GET","Alias":"@sp"}] and
     (.Remove | sort) == (["Google","Bing","Perplexity","Wikipedia","Wikipedia (en)","Wikipedia (nl)","Startpage"] | sort)
 ' >/dev/null
-# Only public filter subscriptions are managed; never lock private rules or IDs.
-# Parse the generated plist to ensure Firefox receives an array of strings.
+# Only public filter subscriptions and selected privacy defaults are managed.
+# Parse the generated plist to verify the exact managed keys and string pairs.
 /usr/bin/plutil -convert json -o - "$policies" | jq -e '
   (."3rdparty".Extensions | keys == ["uBlock0@raymondhill.net"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"] | keys == ["toOverwrite","userSettings"]) and
+  (."3rdparty".Extensions["uBlock0@raymondhill.net"].userSettings == [["autoUpdate","true"],["cnameUncloakEnabled","true"],["hyperlinkAuditingDisabled","true"],["prefetchingDisabled","true"]]) and
   (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite | keys == ["filterLists"]) and
   (."3rdparty".Extensions["uBlock0@raymondhill.net"].toOverwrite.filterLists |
     length == 14 and all(.[]; type == "string") and

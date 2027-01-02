@@ -215,6 +215,27 @@ in
       # Current uBO stock defaults plus LibreWolf's documented privacy lists
       # and the Dutch regional list. Do not overwrite personal custom rules,
       # trusted sites, or extension identifiers.
+      # Reapply uBO's existing privacy and list-update defaults at startup.
+      # Managed user settings use string values, not JSON booleans. Leave all
+      # other settings (including accessibility and cloud storage) user-owned.
+      "3rdparty".Extensions."uBlock0@raymondhill.net".userSettings = [
+        [
+          "autoUpdate"
+          "true"
+        ]
+        [
+          "cnameUncloakEnabled"
+          "true"
+        ]
+        [
+          "hyperlinkAuditingDisabled"
+          "true"
+        ]
+        [
+          "prefetchingDisabled"
+          "true"
+        ]
+      ];
       "3rdparty".Extensions."uBlock0@raymondhill.net".toOverwrite.filterLists = [
         "user-filters"
         "ublock-filters"
