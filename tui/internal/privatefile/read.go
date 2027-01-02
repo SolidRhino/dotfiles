@@ -68,7 +68,13 @@ func openParent(repo os.FileInfo, path string) (*os.File, error) {
 }
 
 func valid(st *unix.Stat_t) bool {
-	return st.Mode&unix.S_IFMT == unix.S_IFREG && st.Mode&0077 == 0 &&
+	return validDownload(st) && st.Mode&0077 == 0
+}
+
+// A downloaded export may be world-readable, but must never be writable by
+// other users. Only the explicitly selected export can be secured in-place.
+func validDownload(st *unix.Stat_t) bool {
+	return st.Mode&unix.S_IFMT == unix.S_IFREG && st.Mode&0022 == 0 &&
 		st.Uid == uint32(os.Getuid()) && st.Nlink == 1 && st.Size >= 0 && st.Size <= MaxSize
 }
 
@@ -81,6 +87,10 @@ func stable(a, b *unix.Stat_t) bool {
 // checkPath checks that the original parent still resolves outside the
 // checkout and that the directory entry still denotes the opened file.
 func checkPath(repo os.FileInfo, path string, parent *os.File, st *unix.Stat_t) bool {
+	return checkPathWith(repo, path, parent, st, valid)
+}
+
+func checkPathWith(repo os.FileInfo, path string, parent *os.File, st *unix.Stat_t, validate func(*unix.Stat_t) bool) bool {
 	current, err := openParent(repo, path)
 	if err != nil {
 		return false
@@ -96,13 +106,17 @@ func checkPath(repo os.FileInfo, path string, parent *os.File, st *unix.Stat_t) 
 	}
 	var entry unix.Stat_t
 	return unix.Fstatat(int(current.Fd()), filepath.Base(path), &entry, unix.AT_SYMLINK_NOFOLLOW) == nil &&
-		valid(&entry) && stable(st, &entry)
+		validate(&entry) && stable(st, &entry)
 }
 
 // inspect checks both the directory entry and opened descriptor before reading,
 // then rechecks them afterwards. The nonblocking open cannot hang if a FIFO
 // is substituted. Missing files remain distinguishable for first-time setup.
-func inspect(repo os.FileInfo, path string, read bool) ([]byte, error) {
+func inspect(repo os.FileInfo, path string, read, secure bool) ([]byte, error) {
+	validate := valid
+	if secure {
+		validate = validDownload
+	}
 	path, err := filepath.Abs(path)
 	if err != nil || repo == nil || !repo.IsDir() {
 		return nil, ErrUnsafe
@@ -120,7 +134,7 @@ func inspect(repo os.FileInfo, path string, read bool) ([]byte, error) {
 		}
 		return nil, ErrUnsafe
 	}
-	if !valid(&before) {
+	if !validate(&before) {
 		return nil, ErrUnsafe
 	}
 	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
@@ -130,9 +144,21 @@ func inspect(repo os.FileInfo, path string, read bool) ([]byte, error) {
 	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
 	var opened unix.Stat_t
-	if unix.Fstat(fd, &opened) != nil || !valid(&opened) || !stable(&before, &opened) ||
-		!checkPath(repo, path, parent, &opened) {
+	if unix.Fstat(fd, &opened) != nil || !validate(&opened) || !stable(&before, &opened) ||
+		!checkPathWith(repo, path, parent, &opened, validate) {
 		return nil, ErrUnsafe
+	}
+	// Narrow permissions through the already validated descriptor, not a path.
+	// Before reading, require the same inode and untouched data after chmod.
+	if secure && opened.Mode&0077 != 0 {
+		var restricted unix.Stat_t
+		if unix.Fchmod(fd, 0600) != nil {
+			return nil, ErrUnsafe
+		}
+		if unix.Fstat(fd, &restricted) != nil || !valid(&restricted) || !checkPath(repo, path, parent, &restricted) || restricted.Dev != opened.Dev || restricted.Ino != opened.Ino || restricted.Size != opened.Size || restricted.Mtim != opened.Mtim {
+			return nil, ErrUnsafe
+		}
+		opened = restricted
 	}
 	var data []byte
 	if read {
@@ -151,11 +177,17 @@ func inspect(repo os.FileInfo, path string, read bool) ([]byte, error) {
 
 // Check validates an existing private file without reading its contents.
 func Check(repo os.FileInfo, path string) error {
-	_, err := inspect(repo, path, false)
+	_, err := inspect(repo, path, false, false)
 	return err
 }
 
 // Read reads only a validated, bounded file through its stable descriptor.
 func Read(repo os.FileInfo, path string) ([]byte, error) {
-	return inspect(repo, path, true)
+	return inspect(repo, path, true, false)
+}
+
+// ReadAndSecure restricts an explicitly selected owner-controlled download
+// before reading it. All normal private-file checks still apply to the read.
+func ReadAndSecure(repo os.FileInfo, path string) ([]byte, error) {
+	return inspect(repo, path, true, true)
 }

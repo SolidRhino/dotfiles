@@ -96,7 +96,7 @@ func TestSimplifiedMenus(t *testing.T) {
 			seen[item.action] = true
 		}
 	}
-	for _, action := range []string{"machines", "edit", "init", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "firefox-backup", "firefox-restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
+	for _, action := range []string{"machines", "edit", "init", "apps", "key-status", "key-generate", "key-import", "encrypt", "verify", "restore", "firefox-backup", "firefox-update", "firefox-guided-backup", "firefox-restore", "check", "sync", "build", "diff", "switch", "doctor", "inputs", "update", "clean", "git-status"} {
 		if !seen[action] {
 			t.Fatal("missing action", action)
 		}
@@ -1135,5 +1135,227 @@ func TestRefinedGitHubExportValidation(t *testing.T) {
 		if valid := validateAddonBackup(b) == nil; valid != tc.wantValid {
 			t.Fatal("unexpected Refined GitHub export validation result")
 		}
+	}
+}
+
+func TestFirefoxIncrementalBackup(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "key")
+	makeKey(t, root, key)
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	recovery := makeKey(t, root, filepath.Join(dir, "recovery-key"))
+	sb, da, data, refined := filepath.Join(dir, "sb.json"), filepath.Join(dir, "da.json"), filepath.Join(dir, "data.json"), filepath.Join(dir, "refined.json")
+	for _, p := range []string{sb, da, data} {
+		if err := os.WriteFile(p, []byte(`{"fixture":true}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := []byte(`{"__webextOptionsSync":"Refined GitHub","personalToken":["fictional-private-token"]}`)
+	if err := os.WriteFile(refined, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	action := func(a, input string) error {
+		return runAction(root, a, "", console{bufio.NewReader(strings.NewReader(input)), &out})
+	}
+	if err := action("firefox-update", "6\n"+refined+"\ny\n"); err == nil {
+		t.Fatal("update without existing backup accepted")
+	}
+	if err := action("firefox-backup", strings.Join([]string{sb, data, da, "", "", "", strings.Join(recovery, ","), "y", ""}, "\n")); err != nil {
+		t.Fatal(err)
+	}
+	dest, err := firefoxBackupPath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := action("firefox-update", "6\n"+refined+"\nn\n"); err == nil {
+		t.Fatal("cancelled update succeeded")
+	}
+	after, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("cancelled update changed ciphertext", err)
+	}
+	if st, err := os.Stat(refined); err != nil || st.Mode().Perm() != 0644 {
+		t.Fatal("cancelled update changed export permissions", err)
+	}
+	if err := action("firefox-update", "6\n"+refined+"\ny\n"); err != nil {
+		t.Fatal(err)
+	}
+	final, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := decrypt(root, final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b addonBackup
+	if err = json.Unmarshal(plain, &b); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sponsorblock-options.json", "sponsorblock-data.json", "dearrow-options.json"} {
+		if !bytes.Equal(b.Exports[name], []byte(`{"fixture":true}`)) {
+			t.Fatal("existing export changed", name)
+		}
+	}
+	if !bytes.Equal(b.Exports[refinedGitHubExport], raw) {
+		t.Fatal("Refined GitHub export missing")
+	}
+	if st, err := os.Stat(refined); err != nil || st.Mode().Perm() != 0600 {
+		t.Fatal("export is not owner-only", err)
+	}
+	// Invalid native JSON must not overwrite the valid encrypted backup.
+	invalid := filepath.Join(dir, "invalid.json")
+	if err := os.WriteFile(invalid, []byte(`{"__webextOptionsSync":"wrong extension"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := action("firefox-update", "6\n"+invalid+"\ny\n"); err == nil {
+		t.Fatal("wrong extension accepted")
+	}
+	if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, final) {
+		t.Fatal("invalid export replaced backup", err)
+	}
+	// Refresh SponsorBlock options without touching its local data or DeArrow.
+	fresh := []byte(`{"fixture":false}`)
+	if err := os.WriteFile(sb, fresh, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := action("firefox-update", "1\n"+sb+"\ny\n"); err != nil {
+		t.Fatal(err)
+	}
+	final, err = os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err = decrypt(root, final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(plain, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b.Exports["sponsorblock-options.json"], fresh) || !bytes.Equal(b.Exports["sponsorblock-data.json"], []byte(`{"fixture":true}`)) || !bytes.Equal(b.Exports["dearrow-options.json"], []byte(`{"fixture":true}`)) || !bytes.Equal(b.Exports[refinedGitHubExport], raw) {
+		t.Fatal("incremental SponsorBlock update did not preserve unrelated exports")
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", filepath.Join(dir, "recovery-key"))
+	if got, err := decrypt(root, final); err != nil || !bytes.Equal(got, plain) {
+		t.Fatal("recovery recipient lost", err)
+	}
+	if strings.Contains(out.String(), "fictional-private-token") || bytes.Contains(final, []byte("fictional-private-token")) {
+		t.Fatal("private export leaked")
+	}
+}
+
+func TestGuidedFirefoxBackup(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "key")
+	makeKey(t, root, key)
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	folder := filepath.Join(dir, "exports")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixtures := map[string]string{"SponsorBlockConfig_2027-01-02_14.00.00.json": `{"fixture":"sb"}`, "SponsorBlockOtherData_2027-01-02_14.00.00.json": `{"fixture":"local"}`, "DeArrowConfig_2027-01-02_14.00.00.json": `{"fixture":"da"}`, "Refined GitHub options.json": `{"__webextOptionsSync":"Refined GitHub","personalToken":["fictional-private-token"]}`}
+	for name, data := range fixtures {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	action := func(input string) error {
+		return runAction(root, "firefox-guided-backup", "", console{bufio.NewReader(strings.NewReader(input)), &out})
+	}
+	if err := action(folder + "\ny\n\ny\n"); err != nil {
+		t.Fatal(err)
+	}
+	dest, err := firefoxBackupPath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := decrypt(root, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b addonBackup
+	if err = json.Unmarshal(plain, &b); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{"sponsorblock-options.json": "SponsorBlockConfig_2027-01-02_14.00.00.json", "sponsorblock-data.json": "SponsorBlockOtherData_2027-01-02_14.00.00.json", "dearrow-options.json": "DeArrowConfig_2027-01-02_14.00.00.json", refinedGitHubExport: "Refined GitHub options.json"} {
+		if string(b.Exports[name]) != fixtures[src] {
+			t.Fatalf("missing export %s", name)
+		}
+		st, err := os.Stat(filepath.Join(folder, src))
+		if err != nil || st.Mode().Perm() != 0600 {
+			t.Fatal("download not secured", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(folder, "SponsorBlockConfig_2027-01-02_15.00.00.json"), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := action(folder + "\ny\ny\n"); err == nil {
+		t.Fatal("ambiguous exports accepted")
+	}
+	if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("ambiguous exports changed backup", err)
+	}
+	// Updating from a second dedicated folder must preserve other exports.
+	second := filepath.Join(dir, "next-exports")
+	if err = os.Mkdir(second, 0700); err != nil {
+		t.Fatal(err)
+	}
+	next := []byte(`{"__webextOptionsSync":"Refined GitHub","feature:example":false}`)
+	if err = os.WriteFile(filepath.Join(second, "Refined GitHub options.json"), next, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err = action(second + "\ny\ny\n"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err = decrypt(root, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated addonBackup
+	if err = json.Unmarshal(plain, &updated); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range b.Exports {
+		if name != refinedGitHubExport && !bytes.Equal(value, updated.Exports[name]) {
+			t.Fatal("unselected export changed", name)
+		}
+	}
+	if !bytes.Equal(updated.Exports[refinedGitHubExport], next) {
+		t.Fatal("new options not saved")
+	}
+	if strings.Contains(out.String(), "fictional-private-token") {
+		t.Fatal("token leaked")
+	}
+	// Default creation must provide a fresh owner-only directory outside Git.
+	t.Setenv("DOTFILES_PERSONAL_FILE", filepath.Join(dir, "personal", "personal.json"))
+	fresh, err := guidedExportFolder(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(fresh); err != nil || st.Mode().Perm() != 0700 || inside(root, fresh) {
+		t.Fatal("default export folder not private", err)
 	}
 }
