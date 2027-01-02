@@ -76,7 +76,7 @@ func runActionMode(root, a, selectedBackup string, c console, menu bool) error {
 		return systemAction(root, a, c, menu)
 	}
 	switch a {
-	case "firefox-backup", "firefox-update", "firefox-restore":
+	case "firefox-backup", "firefox-update", "firefox-guided-backup", "firefox-restore":
 		return firefoxBackupAction(root, a, c)
 	case "machines":
 		_, host, system, e := localIdentity(root)

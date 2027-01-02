@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SolidRhino/dotfiles/tui/internal/privatefile"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/SolidRhino/dotfiles/tui/internal/privatefile"
 )
 
 const maxAddonExport = 16 << 20
@@ -161,12 +162,15 @@ func firefoxBackupRecipients(cipher []byte) ([]string, error) {
 }
 
 func firefoxBackupAction(root, action string, c console) error {
-	if action != "firefox-backup" && action != "firefox-restore" && action != "firefox-update" {
+	if action != "firefox-backup" && action != "firefox-restore" && action != "firefox-update" && action != "firefox-guided-backup" {
 		return errors.New("unknown Firefox backup action")
 	}
 	dest, e := firefoxBackupPath(root)
 	if e != nil {
 		return e
+	}
+	if action == "firefox-guided-backup" {
+		return guidedFirefoxBackup(root, dest, c)
 	}
 	if action == "firefox-update" {
 		return updateFirefoxBackup(root, dest, c)
@@ -320,7 +324,13 @@ func firefoxBackupAction(root, action string, c console) error {
 		}
 	}
 	success = true
-	fmt.Fprintln(c.out, "Exports restored in:", out, "\nFor SponsorBlock and DeArrow, choose Import/Export All Options or All Other Data → Load from file. Keep this folder private; erase the restored plaintext exports once imported.")
+	fmt.Fprintln(c.out, "Exports restored in:", out, "\nImport checklist (only saved exports):")
+	for _, x := range addonExports {
+		if _, ok := b.Exports[x.name]; ok {
+			fmt.Fprintf(c.out, "  %s: %s\n", x.title, filepath.Join(out, x.name))
+		}
+	}
+	fmt.Fprintln(c.out, "For SponsorBlock and DeArrow, choose Import/Export All Options or All Other Data → Load from file for the matching export. Keep this folder private; erase the restored plaintext exports once imported.")
 	if _, ok := b.Exports[ublockExport]; ok {
 		fmt.Fprintln(c.out, "For private uBlock Origin rules and settings, use Settings → Restore from file. The public filter lists are managed by Nix and reapplied on Firefox restart.")
 	}
