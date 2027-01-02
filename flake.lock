@@ -345,11 +345,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798822959,
-        "narHash": "sha256-tpjTkpqqz2Ycv+to7TDnCtRO4O4UtjpN5cqQ5/bnE6k=",
+        "lastModified": 1798866172,
+        "narHash": "sha256-YA3nXMeAvFSJS+EE3YsEqKlcpqaScnBhdDHcjNKgaKI=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "4b19d9a87173599cbc6fe1b58d6ca4515d93fdd5",
+        "rev": "ac63180fc2341417bb311f18ef021fe1ec2dcb9c",
         "type": "github"
       },
       "original": {
@@ -518,11 +518,11 @@
         "refine": "refine"
       },
       "locked": {
-        "lastModified": 1798817806,
-        "narHash": "sha256-1gv58PtN6pyCk0zHZPq/B+E/ekVxejECJLCw74OnYjs=",
+        "lastModified": 1798863780,
+        "narHash": "sha256-yCFA8E1YlnQhVxaVRFGOgeA0mAPOaOTRc1OjQrD1GX8=",
         "owner": "SolidRhino",
         "repo": "nixvim",
-        "rev": "2b4c30cab32ab34e74e9f097de90ff0103f82372",
+        "rev": "e990f488a4ee5d5db21ab3db6c80e64d52bd4be6",
         "type": "github"
       },
       "original": {
@@ -541,11 +541,11 @@
         "systems": "systems_3"
       },
       "locked": {
-        "lastModified": 1798776755,
-        "narHash": "sha256-t6fXt3zPYXNYj22dbZtb+zk4C3eXmMRJwht8m7tDcQ8=",
+        "lastModified": 1798835990,
+        "narHash": "sha256-XR6rJtbYWr3wF/J5GL+/Ibx9ptvVnQB3THT0RjfLS4g=",
         "owner": "nix-community",
         "repo": "nixvim",
-        "rev": "e4e6492a04a0325f05d25fd19535a46d36899225",
+        "rev": "8ac9c5c1c034f4e3d1a4c3a8d4bbe3346c40b7b2",
         "type": "github"
       },
       "original": {
