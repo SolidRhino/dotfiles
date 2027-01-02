@@ -95,6 +95,7 @@ in
               self.homeModules.default
               (import ../home/modules/vscode.nix { inherit nix4vscode brew-tap-cask; })
               (import ../home/modules/firefox.nix { inherit firefox-darwin betterfox; })
+              ../home/modules/firefox-extension-settings.nix
             ];
           };
         }

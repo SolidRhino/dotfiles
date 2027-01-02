@@ -28,12 +28,45 @@ let
         "tests/test-firefox-runtime.py"
       ];
 
-  # Keep both the Python browser-runtime fixtures and Go add-on/doctor
-  # fixtures available through the existing offline-firefox check.
+  firefoxSettings =
+    let
+      files = (import ../home/modules/firefox-extension-settings.nix { inherit lib; }).home.file;
+      snippets = pkgs.linkFarm "firefox-extension-settings-snippets" (
+        lib.mapAttrsToList (path: value: {
+          name = builtins.baseNameOf path;
+          path = pkgs.writeText (builtins.baseNameOf path) value.text;
+        }) files
+      );
+    in
+    pkgs.runCommand "dotfiles-firefox-extension-settings-tests"
+      {
+        src = lib.fileset.toSource {
+          root = ../.;
+          fileset = lib.fileset.unions [
+            ../home/firefox/extension-settings.json
+            ../home/firefox/restore-storage-sync.js
+            ../tests/test-firefox-settings.mjs
+          ];
+        };
+        nativeBuildInputs = [ pkgs.nodejs ];
+        FIREFOX_SETTINGS_SNIPPETS = snippets;
+      }
+      ''
+        cd "$src"
+        node --test tests/test-firefox-settings.mjs
+        touch "$out"
+      '';
+
+  # Group the browser-runtime, declarative settings and Go add-on/doctor
+  # fixtures under the existing offline-firefox check.
   firefox = pkgs.linkFarm "dotfiles-firefox-checks" [
     {
       name = "runtime";
       path = firefoxRuntime;
+    }
+    {
+      name = "extension-settings";
+      path = firefoxSettings;
     }
     {
       name = "go-addons-and-doctor";
