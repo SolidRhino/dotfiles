@@ -992,7 +992,8 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	da := filepath.Join(dir, "dearrow.json")
 	data := filepath.Join(dir, "other.json")
 	ub := filepath.Join(dir, "ublock.json")
-	exports := map[string][]byte{sb: []byte("{\"userID\":\"fictional-private-identifier-1\"}\n"), da: []byte("{\"userID\":\"fictional-private-identifier-2\"}\n"), data: []byte("{\"segments\":[]}\n"), ub: []byte(`{"userSettings":{},"selectedFilterLists":["ublock-filters"],"userFilters":["fictional-private.example.invalid"]}`)}
+	rgh := filepath.Join(dir, "refined-github.json")
+	exports := map[string][]byte{sb: []byte("{\"userID\":\"fictional-private-identifier-1\"}\n"), da: []byte("{\"userID\":\"fictional-private-identifier-2\"}\n"), data: []byte("{\"segments\":[]}\n"), ub: []byte(`{"userSettings":{},"selectedFilterLists":["ublock-filters"],"userFilters":["fictional-private.example.invalid"]}`), rgh: []byte(`{"__webextOptionsSync":"Refined GitHub","personalToken":["fictional-private-token"],"feature:example":false}`)}
 	for p, v := range exports {
 		if e := os.WriteFile(p, v, 0600); e != nil {
 			t.Fatal(e)
@@ -1002,7 +1003,8 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	action := func(a, input string) error {
 		return runAction(root, a, "", console{bufio.NewReader(strings.NewReader(input)), &out})
 	}
-	input := strings.Join([]string{sb, data, da, "", ub, "", "y", ""}, "\n")
+	recovery := makeKey(t, root, filepath.Join(dir, "recovery-key"))
+	input := strings.Join([]string{sb, data, da, "", ub, rgh, strings.Join(recovery, ","), "y", ""}, "\n")
 	if e := action("firefox-backup", input); e != nil {
 		t.Fatal(e)
 	}
@@ -1027,7 +1029,7 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	if e != nil || len(folders) != 1 {
 		t.Fatal("missing private restore directory", e)
 	}
-	for name, src := range map[string]string{"sponsorblock-options.json": sb, "sponsorblock-data.json": data, "dearrow-options.json": da, ublockExport: ub} {
+	for name, src := range map[string]string{"sponsorblock-options.json": sb, "sponsorblock-data.json": data, "dearrow-options.json": da, ublockExport: ub, "refined-github-options.json": rgh} {
 		p := filepath.Join(folders[0], name)
 		got, e := os.ReadFile(p)
 		if e != nil || !bytes.Equal(got, exports[src]) {
@@ -1041,12 +1043,43 @@ func TestFirefoxAddonBackupRoundTrip(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(folders[0], "dearrow-data.json")); !os.IsNotExist(e) {
 		t.Fatal("unexpected optional export")
 	}
-	if e = action("firefox-backup", strings.Join([]string{sb, "", da, "", "", "", "n", ""}, "\n")); e == nil {
+	if e = action("firefox-backup", strings.Join([]string{sb, "", da, "", "", "", strings.Join(recovery, ","), "n", ""}, "\n")); e == nil {
 		t.Fatal("overwrote backup without confirmation")
 	}
 	after, e := os.ReadFile(dest)
 	if e != nil || !bytes.Equal(cipher, after) {
 		t.Fatal("backup changed unexpectedly", e)
+	}
+	// An omitted recovery recipient may not silently lose access.
+	if e = action("firefox-backup", strings.Join([]string{sb, "", da, "", "", "", "", "n", ""}, "\n")); e == nil {
+		t.Fatal("removed a recovery recipient without confirmation")
+	}
+	if unchanged, e := os.ReadFile(dest); e != nil || !bytes.Equal(cipher, unchanged) {
+		t.Fatal("backup changed despite declined recovery recipient removal", e)
+	}
+	// Re-running without optional exports must retain the previously encrypted bytes.
+	if e = action("firefox-backup", strings.Join([]string{sb, "", da, "", "", "", strings.Join(recovery, ","), "y", ""}, "\n")); e != nil {
+		t.Fatal(e)
+	}
+	updated, e := os.ReadFile(dest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	plain, e := decrypt(root, updated)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var preserved addonBackup
+	if e = json.Unmarshal(plain, &preserved); e != nil || !bytes.Equal(preserved.Exports["refined-github-options.json"], exports[rgh]) || !bytes.Equal(preserved.Exports[ublockExport], exports[ub]) || !bytes.Equal(preserved.Exports["sponsorblock-data.json"], exports[data]) {
+		t.Fatal("previous optional exports were lost")
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", filepath.Join(dir, "recovery-key"))
+	if got, e := decrypt(root, updated); e != nil || !bytes.Equal(got, plain) {
+		t.Fatal("recovery recipient was lost", e)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", key)
+	if strings.Contains(out.String(), "fictional-private-token") || bytes.Contains(updated, []byte("fictional-private-token")) {
+		t.Fatal("private token appeared in output or ciphertext")
 	}
 	if _, e = readAddonExport(root, dest); e == nil {
 		t.Fatal("accepted input inside checkout")
@@ -1083,5 +1116,24 @@ func TestUblockExportValidation(t *testing.T) {
 	}
 	if e := firefoxBackupAction("", "unexpected", console{}); e == nil {
 		t.Fatal("unknown action accepted")
+	}
+}
+
+func TestRefinedGitHubExportValidation(t *testing.T) {
+	for _, tc := range []struct {
+		raw       string
+		wantValid bool
+	}{
+		{`{"__webextOptionsSync":"Refined GitHub","personalToken":["fictional-private-token"],"feature:example":false}`, true},
+		{`{"__webextOptionsSync":"Refined GitHub","personalToken":"fictional-legacy-token"}`, true},
+		{`{"__webextOptionsSync":"Refined GitHub"}`, true},
+		{`{}`, false},
+		{`{"__webextOptionsSync":"Other extension"}`, false},
+		{`{"__webextOptionsSync":null}`, false},
+	} {
+		b := addonBackup{Version: 1, Exports: map[string][]byte{"sponsorblock-options.json": []byte("{}"), "dearrow-options.json": []byte("{}"), "refined-github-options.json": []byte(tc.raw)}}
+		if valid := validateAddonBackup(b) == nil; valid != tc.wantValid {
+			t.Fatal("unexpected Refined GitHub export validation result")
+		}
 	}
 }

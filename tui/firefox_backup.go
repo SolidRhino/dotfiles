@@ -12,6 +12,7 @@ import (
 
 const maxAddonExport = 16 << 20
 const ublockExport = "ublock-settings.json"
+const refinedGitHubExport = "refined-github-options.json"
 
 var addonExports = []struct {
 	name, title string
@@ -22,6 +23,7 @@ var addonExports = []struct {
 	{"dearrow-options.json", "DeArrow All Options", true},
 	{"dearrow-data.json", "DeArrow All Other Data", false},
 	{ublockExport, "uBlock Origin Back up to file", false},
+	{refinedGitHubExport, "Refined GitHub Export options", false},
 }
 
 type addonBackup struct {
@@ -76,9 +78,16 @@ func validateAddonBackup(b addonBackup) error {
 		if len(raw) > maxAddonExport || json.Unmarshal(raw, &obj) != nil || obj == nil {
 			return errors.New("expected a JSON object in each add-on export (maximum 16 MiB)")
 		}
-		if x.name == ublockExport {
+		switch x.name {
+		case ublockExport:
 			if e := validateUblockExport(raw); e != nil {
 				return e
+			}
+		case refinedGitHubExport:
+			// webext-options-sync writes the manifest name into this native export.
+			var identity string
+			if json.Unmarshal(obj["__webextOptionsSync"], &identity) != nil || identity != "Refined GitHub" {
+				return errors.New("expected a Refined GitHub JSON options export")
 			}
 		}
 	}
@@ -126,6 +135,29 @@ func validateUblockExport(raw []byte) error {
 	return nil
 }
 
+// Do not silently drop previously configured recovery recipients. Metadata
+// supplies the public recipient names only; never trust it to grant new access.
+func firefoxBackupRecipients(cipher []byte) ([]string, error) {
+	var envelope struct {
+		SOPS struct {
+			Age []struct {
+				Recipient string `json:"recipient"`
+			} `json:"age"`
+		} `json:"sops"`
+	}
+	if json.Unmarshal(cipher, &envelope) != nil || len(envelope.SOPS.Age) == 0 {
+		return nil, errors.New("cannot identify existing Firefox backup recipients")
+	}
+	var keys []string
+	for _, age := range envelope.SOPS.Age {
+		if !recipientPattern.MatchString(age.Recipient) || len(age.Recipient) > 4096 {
+			return nil, errors.New("invalid existing Firefox backup recipient")
+		}
+		keys = append(keys, age.Recipient)
+	}
+	return recipients(strings.Join(keys, ","))
+}
+
 func firefoxBackupAction(root, action string, c console) error {
 	if action != "firefox-backup" && action != "firefox-restore" {
 		return errors.New("unknown Firefox backup action")
@@ -136,11 +168,29 @@ func firefoxBackupAction(root, action string, c console) error {
 	}
 	if action == "firefox-backup" {
 		b := addonBackup{Version: 1, Exports: map[string][]byte{}}
-		fmt.Fprintln(c.out, "Export SponsorBlock and DeArrow options using Save to file, and optionally uBlock Origin using Settings → Back up to file, outside Git. Set each export to mode 600 (chmod 600). Do not paste private IDs into this terminal.")
+		old, e := os.ReadFile(dest)
+		exists := e == nil
+		if e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		var oldKeys []string
+		if exists {
+			plain, e := decrypt(root, old)
+			if e != nil || json.Unmarshal(plain, &b) != nil || validateAddonBackup(b) != nil {
+				return errors.New("refusing to overwrite an invalid or inaccessible Firefox backup")
+			}
+			oldKeys, e = firefoxBackupRecipients(old)
+			if e != nil {
+				return e
+			}
+		}
+		fmt.Fprintln(c.out, "Export SponsorBlock and DeArrow options using Save to file, optionally uBlock Origin using Settings → Back up to file, and Refined GitHub using Export options → Export. Save outside Git and set each file to mode 600 (chmod 600). Refined GitHub exports may include access tokens. Do not paste private IDs or tokens into this terminal.")
 		for _, x := range addonExports {
 			suffix := " (Enter to skip)"
 			if x.required {
 				suffix = " (required)"
+			} else if _, ok := b.Exports[x.name]; ok {
+				suffix = " (Enter to keep encrypted copy)"
 			}
 			path, e := c.ask(x.title + " file path" + suffix + ": ")
 			if e != nil {
@@ -174,6 +224,10 @@ func firefoxBackupAction(root, action string, c console) error {
 			return e
 		}
 		fmt.Fprintln(c.out, "Local public recipients:", strings.Join(keys, ", "))
+		if exists {
+			fmt.Fprintln(c.out, "Existing backup public recipients:", strings.Join(oldKeys, ", "))
+			fmt.Fprintln(c.out, "Re-enter trusted recovery/device recipients to retain their access.")
+		}
 		extra, e := c.ask("Additional recovery/device public recipients (comma-separated, or Enter): ")
 		if e != nil {
 			return e
@@ -184,17 +238,23 @@ func firefoxBackupAction(root, action string, c console) error {
 				return e
 			}
 		}
-		old, e := os.ReadFile(dest)
-		exists := e == nil
-		if e != nil && !os.IsNotExist(e) {
-			return e
+		var removed []string
+		selected := map[string]bool{}
+		for _, key := range keys {
+			selected[key] = true
 		}
-		if exists {
-			if e = validateEnvelope(old); e != nil {
-				return errors.New("refusing to overwrite an unrecognized backup")
+		for _, key := range oldKeys {
+			if !selected[key] {
+				removed = append(removed, key)
 			}
 		}
-		if !c.confirm("Save this encrypted Firefox add-on backup? Existing ciphertext will be replaced; original exports are not modified.") {
+		if len(removed) > 0 {
+			fmt.Fprintln(c.out, "Recovery/device recipients losing access:", strings.Join(removed, ", "))
+			if !c.confirm("Remove these recipients from the new backup?") {
+				return errors.New("cancelled")
+			}
+		}
+		if !c.confirm("Save this encrypted Firefox add-on backup? Provided files replace matching entries; skipped optional exports are retained. Existing ciphertext will be replaced; original exports are not modified.") {
 			return errors.New("cancelled")
 		}
 		cipher, e := encrypt(root, plain, keys)
@@ -258,6 +318,9 @@ func firefoxBackupAction(root, action string, c console) error {
 	fmt.Fprintln(c.out, "Exports restored in:", out, "\nFor SponsorBlock and DeArrow, choose Import/Export All Options or All Other Data → Load from file. Keep this folder private; erase the restored plaintext exports once imported.")
 	if _, ok := b.Exports[ublockExport]; ok {
 		fmt.Fprintln(c.out, "For private uBlock Origin rules and settings, use Settings → Restore from file. The public filter lists are managed by Nix and reapplied on Firefox restart.")
+	}
+	if _, ok := b.Exports[refinedGitHubExport]; ok {
+		fmt.Fprintln(c.out, "For Refined GitHub, choose Export options → Import on the corresponding GitHub domain. The export may contain access tokens; keep it private.")
 	}
 	fmt.Fprintln(c.out, "No system activation performed.")
 	return nil
